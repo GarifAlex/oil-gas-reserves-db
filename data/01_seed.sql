@@ -14,6 +14,18 @@ SELECT f.field_id, o.organization_id, DATE '2010-01-01'
 FROM reserves.field f
 JOIN reserves.organization o ON o.name=CASE WHEN f.field_id % 2=0 THEN 'Учебная компания «Север»' ELSE 'Учебная компания «Восток»' END;
 
+-- История смены оператора у первого месторождения (демонстрация SCD-2).
+-- У первой записи теперь период 2023-настоящее; предыдущая компания работала до 2023.
+UPDATE reserves.field_operator SET valid_from = DATE '2023-01-01'
+WHERE field_id = (SELECT MIN(field_id) FROM reserves.field);
+INSERT INTO reserves.field_operator(field_id,organization_id,valid_from,valid_to)
+SELECT f.field_id,o.organization_id,DATE '2010-01-01',DATE '2023-01-01'
+FROM reserves.field f JOIN reserves.organization o ON o.name='Учебная компания «Восток»'
+WHERE f.field_id=(SELECT MIN(field_id) FROM reserves.field)
+AND NOT EXISTS (
+ SELECT 1 FROM reserves.field_operator fo WHERE fo.field_id=f.field_id AND fo.organization_id=o.organization_id
+);
+
 INSERT INTO reserves.reservoir(field_id,name)
 SELECT f.field_id,'Залежь '||g.n
 FROM reserves.field f CROSS JOIN generate_series(1,3) g(n);
