@@ -20,7 +20,7 @@ UPDATE reserves.field_operator SET valid_from = DATE '2023-01-01'
 WHERE field_id = (SELECT MIN(field_id) FROM reserves.field);
 INSERT INTO reserves.field_operator(field_id,organization_id,valid_from,valid_to)
 SELECT f.field_id,o.organization_id,DATE '2010-01-01',DATE '2023-01-01'
-FROM reserves.field f JOIN reserves.organization o ON o.name='Учебная компания «Восток»'
+FROM reserves.field f JOIN reserves.organization o ON o.name='Учебная компания «Север»'
 WHERE f.field_id=(SELECT MIN(field_id) FROM reserves.field)
 AND NOT EXISTS (
  SELECT 1 FROM reserves.field_operator fo WHERE fo.field_id=f.field_id AND fo.organization_id=o.organization_id
