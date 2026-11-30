@@ -1,5 +1,6 @@
 -- PostgreSQL 14+. Предварительная учебная модель: не промышленный баланс запасов.
 CREATE SCHEMA IF NOT EXISTS reserves;
+COMMENT ON SCHEMA reserves IS 'Ранний учебный прототип: запасы по залежам, месячная добыча и история операторов.';
 
 CREATE TABLE reserves.region (
   region_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

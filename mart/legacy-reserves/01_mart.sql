@@ -1,6 +1,7 @@
 -- Учебная мини-витрина Кимбалла: факт + 3 измерения, dim_field с историей SCD-2.
 -- Зерно: месторождение x продукт x дата утверждённой оценки.
 CREATE SCHEMA IF NOT EXISTS mart;
+COMMENT ON SCHEMA mart IS 'Учебная витрина запасов по данным ранней модели reserves.';
 
 CREATE TABLE mart.dim_field (
   field_key BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
