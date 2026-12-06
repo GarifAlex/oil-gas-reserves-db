@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: oil_gas_reserves
+      POSTGRES_USER: coursework
+      POSTGRES_PASSWORD: "${COURSEWORK_DB_PASSWORD:-coursework}"
+    ports:
+      - "127.0.0.1:${COURSEWORK_DB_PORT:-5433}:5432"
+    volumes:
+      - coursework_db:/var/lib/postgresql/data
+      - ./ddl/coursework/02_coursework_schema.sql:/docker-entrypoint-initdb.d/02_coursework_schema.sql:ro
+      - ./ddl/coursework/03_coursework_dictionary.sql:/docker-entrypoint-initdb.d/03_coursework_dictionary.sql:ro
+      - ./data/coursework/03_coursework_seed.sql:/docker-entrypoint-initdb.d/04_coursework_seed.sql:ro
+      - ./ddl/coursework/04_coursework_release_integrity.sql:/docker-entrypoint-initdb.d/05_release_integrity.sql:ro
+      - ./data/coursework/04_coursework_large_dataset.sql:/docker-entrypoint-initdb.d/06_large_dataset.sql:ro
+      - ./queries/coursework/07_reserve_normalization.sql:/docker-entrypoint-initdb.d/07_normalization.sql:ro
+      - ./queries/coursework/08_reserve_change_percent.sql:/docker-entrypoint-initdb.d/08_reserve_change_percent.sql:ro
+      - ./ddl/coursework/05_coursework_indexes.sql:/docker-entrypoint-initdb.d/09_indexes.sql:ro
+      - ./mart/coursework/01_reserve_mart.sql:/docker-entrypoint-initdb.d/10_reserve_mart.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  coursework_db:

@@ -10,6 +10,36 @@
 
 ## Как запустить курсовую
 
+### Через Docker Compose
+
+Запустите Docker, затем выполните эту команду из корня репозитория.
+
+```bash
+docker compose up -d --wait
+```
+
+[compose.yaml](compose.yaml) запускает PostgreSQL 15. При первом старте на пустом томе он устанавливает `coursework`, загружает малый и большой наборы, создаёт практикум по нормализации, функцию, индексы и витрину.
+
+| Параметр DBeaver | Значение по умолчанию |
+|---|---|
+| Хост | `127.0.0.1` |
+| Порт | `5433` |
+| База | `oil_gas_reserves` |
+| Пользователь | `coursework` |
+| Пароль | `coursework` |
+
+Порт и учебный пароль можно задать перед первым запуском через `COURSEWORK_DB_PORT` и `COURSEWORK_DB_PASSWORD`. Три команды ниже запускают отчёты и проверки из терминала.
+
+```bash
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < queries/coursework/05_coursework_business_questions.sql
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < queries/coursework/06_coursework_validation.sql
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < queries/coursework/10_coursework_acceptance.sql
+```
+
+Команда `docker compose down` остановит и удалит контейнер. Учебная база сохраняется в именованном томе, поэтому при повторном пуске SQL-скрипты инициализации заново не выполняются.
+
+### Через локальную PostgreSQL
+
 Для чистой базы PostgreSQL 14+ выполните команды по порядку. Для установки `btree_gist` нужны соответствующие права в базе.
 
 ```bash
@@ -17,11 +47,22 @@ createdb oil_gas_reserves
 psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/coursework/02_coursework_schema.sql
 psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/coursework/03_coursework_dictionary.sql
 psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/coursework/03_coursework_seed.sql
+psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/coursework/04_coursework_release_integrity.sql
+psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/coursework/04_coursework_large_dataset.sql
+psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/coursework/07_reserve_normalization.sql
+psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/coursework/08_reserve_change_percent.sql
+psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/coursework/05_coursework_indexes.sql
+psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f mart/coursework/01_reserve_mart.sql
 psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/coursework/05_coursework_business_questions.sql
 psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/coursework/06_coursework_validation.sql
+psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/coursework/10_coursework_acceptance.sql
 ```
 
-В DBeaver выполните скрипты в том же порядке через **Execute SQL Script**. Запросы и проверки можно выполнять повторно. Для установки, сделанной до появления словаря, достаточно один раз применить `ddl/coursework/03_coursework_dictionary.sql`. Скрипт проверяет уже сохранённые значения и целиком откатывается при нарушении нового ограничения.
+В DBeaver выполните скрипты в том же порядке через **Execute SQL Script**. На базе с уже загруженными 36 учебными строками продолжайте с проверки полноты выпусков (`ddl/coursework/04_coursework_release_integrity.sql`). Первый DDL, словарь, малое наполнение и проверку полноты применяют по одному разу. Генератор, практикум, функция, индексы, пересборка витрины и отчёты допускают повторный запуск. Инициализированный том Docker обновляют теми же скриптами.
+
+### Практикум по нормализации
+
+[Практикум 1НФ → 2НФ → 3НФ](queries/coursework/07_reserve_normalization.sql) показывает разбор исходной ведомости в `source`, представления этапов в `nf_lesson` и сверку с версией 2 в `coursework`. Отдельный [генератор и загрузка](data/coursework/04_coursework_large_dataset.sql) сохраняют исходные величины большого набора, приводят их к единицам справочника и утверждают выпуски после сверки ожидаемых и фактических ключей.
 
 ## Пять бизнес-вопросов
 
@@ -31,7 +72,13 @@ psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/coursework/06_coursework_
 4. Какие позиции добавлены, исключены или изменены между двумя утверждёнными версиями на одну дату?
 5. Каким документом утверждён выпуск и изменилась ли редакция ПТД по сравнению с предыдущей версией?
 
-На учебном наборе в `coursework` 36 строк запасов в трёх утверждённых выпусках и один черновик. На 31.12.2025 последняя утверждённая версия показывает 11 300 т остаточных запасов нефти по Северному месторождению, на 100 т больше предыдущей отчётной даты.
+Малый сценарий содержит 36 строк запасов в трёх утверждённых выпусках и один черновик. На 31.12.2025 последняя утверждённая версия показывает 11 300 т остаточных запасов нефти по Северному месторождению, на 100 т больше предыдущей отчётной даты. [Функция PL/pgSQL](queries/coursework/08_reserve_change_percent.sql) возвращает для этих значений 0,89% и отдельно проверяет случаи `NULL` и нулевой базы.
+
+Большой набор добавляет 24 585 строк по 72 синтетическим месторождениям за 2014–2023 годы, включая два выпуска на одну дату в 2022 году. Размер запасов, число объектов, сочетания сырья с категориями и доля остатка варьируются. Нулевые остатки включены в набор. Данные основаны на учебных допущениях.
+
+## Витрина
+
+[Витрина coursework_mart](mart/coursework/01_reserve_mart.sql) хранит остаточные извлекаемые запасы по подсчётному объекту, виду сырья и отчётной дате. Измерения представляют дату, вид сырья и версию состава объекта SCD-2. В факте используется последняя утверждённая версия на дату. Категории агрегируются внутри одной даты, объекта и вида сырья. Скрипт полностью пересобирает только производную витрину.
 
 ## Где искать файлы
 
@@ -44,10 +91,33 @@ psql -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/coursework/06_coursework_
 | [queries/](queries/) | Пять бизнес-запросов и проверки целостности |
 | [diagrams/](diagrams/) | Связи сущностей |
 | [docs/](docs/coursework.md) | Предметная область, проектные решения и нормализация |
+| [mart/](mart/) | Витрина и пример истории состава |
 
-## Что осталось по чек-листу
+## Сравнение планов запросов
 
-Для `coursework` подготовлены модель, DDL, нормализация и пять проверенных запросов. Порог в 1000 строк, сравнение планов `EXPLAIN ANALYZE`, отдельная аналитическая функция PL/pgSQL и витрина по Кимбаллу ещё предстоят. Два имеющихся триггера PL/pgSQL обеспечивают целостность выпусков.
+На отдельной учебной базе с большим набором обновите статистику таблиц `coursework.reserve_snapshot` и `coursework.assessment_version` командой `ANALYZE`. Выполните [три замера](queries/coursework/09_coursework_benchmark.sql), примените [DDL индексов](ddl/coursework/05_coursework_indexes.sql) и повторите тот же SQL с теми же данными. Для сравнения сохраните узлы плана, время и число буферов.
+
+Контрольный прогон на PostgreSQL 19.0, 24 621 строка в `reserve_snapshot`. Буферы взяты из верхнего узла плана, без буферов планирования. Время одного прогона зависит от кэша и нагрузки.
+
+| Запрос | План до → после | Буферы до → после | Время до → после, мс |
+|---|---|---:|---:|
+| История одного месторождения | PK → B-tree по месторождению | 43 → 15 | 0,047 → 0,027 |
+| Положительные остатки по сырью | PK → частичный составной B-tree | 61 → 19 | 0,035 → 0,020 |
+| Диапазон выпусков | PK → PK | 239 → 239 | 0,596 → 0,608 |
+
+Два B-tree уменьшили число затронутых буферов. Для диапазона выпусков планировщик оставил индекс первичного ключа. На этом объёме измеренного выигрыша от BRIN нет.
+
+## Комплект для проверки
+
+| Пункты чек-листа | Материал |
+|---|---|
+| 1–3 | [Предметная область и 12 сущностей](docs/coursework.md), [модели и диаграммы](diagrams/coursework/coursework-er.md), пять вопросов выше |
+| 4–5 | [Нормализация до 3НФ](docs/normalization.md), [схема и словарь](ddl/README.md) |
+| 6–7 | [Генератор](data/coursework/04_coursework_large_dataset.sql), планы и выводы выше |
+| 8–9 | [Бизнес-запросы и аналитическая функция](queries/README.md) |
+| 10–11 | [Витрина](mart/README.md), запуск и проверки в этом README |
+
+Физическая модель для демонстрации определяется SQL из репозитория. Схема `coursework` сохраняет 12 предметных таблиц. Технический слой загрузки и витрина размещены в отдельных схемах.
 
 ## Ранняя учебная модель
 
