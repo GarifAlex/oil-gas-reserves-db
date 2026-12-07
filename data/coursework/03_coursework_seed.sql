@@ -1,17 +1,20 @@
 BEGIN;
 
 INSERT INTO coursework.field (code, name)
-VALUES ('NORTH', 'Северное'), ('EAST', 'Восточное');
+VALUES ('NORTH', 'Ромашкинское'), ('EAST', 'Уренгойское');
 
 INSERT INTO coursework.reservoir (code, name)
-VALUES ('NORTH-R1', 'Северная залежь'), ('EAST-R1', 'Восточная залежь');
+VALUES ('NORTH-R1', 'Учебная нефтяная залежь Ромашкинского месторождения'), ('EAST-R1', 'Учебная газоконденсатная залежь Уренгойского месторождения');
 
 INSERT INTO coursework.layer (code, name)
-VALUES ('L1', 'Пласт 1'), ('L2', 'Пласт 2'), ('L3', 'Пласт 3');
+VALUES ('L1', 'Д1 — пашийский горизонт'),
+       ('L2', 'Д0 — кыновский горизонт'),
+       ('L3', 'Д2 — муллинский горизонт'),
+       ('L4', 'Ач3 — ачимовский пласт');
 
 INSERT INTO coursework.geo_unit (field_id, geo_unit_no, reservoir_id, layer_id)
 SELECT f.id, g.geo_unit_no, r.id, l.id
-FROM (VALUES ('NORTH', 1, 'L1'), ('NORTH', 2, 'L2'), ('NORTH', 3, 'L3'), ('EAST', 1, 'L1'))
+FROM (VALUES ('NORTH', 1, 'L1'), ('NORTH', 2, 'L2'), ('NORTH', 3, 'L3'), ('EAST', 1, 'L4'))
   AS g(field_code, geo_unit_no, layer_code)
 JOIN coursework.field f ON f.code = g.field_code
 JOIN coursework.reservoir r ON r.code = g.field_code || '-R1'
@@ -19,9 +22,9 @@ JOIN coursework.layer l ON l.code = g.layer_code;
 
 INSERT INTO coursework.counting_object (field_id, object_no, code, name)
 SELECT f.id, o.object_no, o.code, o.name
-FROM (VALUES ('NORTH', 1, 'N1', 'Северный основной'),
-             ('NORTH', 2, 'N2', 'Северный дополнительный'),
-             ('EAST', 1, 'E1', 'Восточный основной'))
+FROM (VALUES ('NORTH', 1, 'N1', 'Учебный объект N1'),
+             ('NORTH', 2, 'N2', 'Учебный объект N2'),
+             ('EAST', 1, 'E1', 'Учебный объект E1'))
   AS o(field_code, object_no, code, name)
 JOIN coursework.field f ON f.code = o.field_code;
 

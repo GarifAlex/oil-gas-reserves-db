@@ -34,16 +34,16 @@ INSERT INTO source.reserve_report_raw (
   object_code, object_name, commodity_code, commodity_name, category_code, input_unit, metric_values
 ) VALUES
   ('учебная_ведомость_2025_v2', 1, '31.12.2025', '2', 'Протокол У-2026/02',
-   'NORTH', 'Северное', 'N1', 'Северный основной', 'OIL', 'Нефть', 'A', 'тыс. т',
+   'NORTH', 'Ромашкинское', 'N1', 'Учебный объект N1', 'OIL', 'Нефть', 'A', 'тыс. т',
    '[{"code":"GEO_INITIAL","quantity":"19,0"},{"code":"REC_INITIAL","quantity":"11,7"},{"code":"REC_REMAINING","quantity":"8,4"}]'),
   ('учебная_ведомость_2025_v2', 2, '31.12.2025', '2', 'Протокол У-2026/02',
-   'NORTH', 'Северное', 'N2', 'Северный дополнительный', 'OIL', 'Нефть', 'B1', 'тыс. т',
+   'NORTH', 'Ромашкинское', 'N2', 'Учебный объект N2', 'OIL', 'Нефть', 'B1', 'тыс. т',
    '[{"code":"GEO_INITIAL","quantity":"6,1"},{"code":"REC_INITIAL","quantity":"3,5"},{"code":"REC_REMAINING","quantity":"2,9"}]'),
   ('учебная_ведомость_2025_v2', 3, '31.12.2025', '2', 'Протокол У-2026/02',
-   'EAST', 'Восточное', 'E1', 'Восточный основной', 'GAS', 'Газ', 'A', 'тыс. м³',
+   'EAST', 'Уренгойское', 'E1', 'Учебный объект E1', 'GAS', 'Газ', 'A', 'тыс. м³',
    '[{"code":"GEO_INITIAL","quantity":"55000"},{"code":"REC_INITIAL","quantity":"39800"},{"code":"REC_REMAINING","quantity":"32000"}]'),
   ('учебная_ведомость_2025_v2', 4, '31.12.2025', '2', 'Протокол У-2026/02',
-   'EAST', 'Восточное', 'E1', 'Восточный основной', 'COND', 'Газовый конденсат', 'A', 'т',
+   'EAST', 'Уренгойское', 'E1', 'Учебный объект E1', 'COND', 'Газовый конденсат', 'A', 'т',
    '[{"code":"GEO_INITIAL","quantity":"1800"},{"code":"REC_INITIAL","quantity":"800"},{"code":"REC_REMAINING","quantity":"0"}]')
 ON CONFLICT (file_name, row_no) DO NOTHING;
 
