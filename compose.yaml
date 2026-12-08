@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:15
+    image: postgres:15.20
     environment:
       POSTGRES_DB: oil_gas_reserves
       POSTGRES_USER: coursework
