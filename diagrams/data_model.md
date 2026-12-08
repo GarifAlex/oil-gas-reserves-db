@@ -158,4 +158,4 @@ erDiagram
   }
 ```
 
-Уникальны комбинации `geo_unit(field_id, reservoir_id, layer_id)`, `counting_object(field_id, code)` и `assessment_version(as_of_date, version_no)`. Периоды одной пары «объект — геологическая единица» защищены `EXCLUDE`. Рабочий DDL включает [схему](../../ddl/coursework/02_coursework_schema.sql), [словарь](../../ddl/coursework/03_coursework_dictionary.sql), [правила выпуска](../../ddl/coursework/04_coursework_release_integrity.sql) и [аналитические индексы](../../ddl/coursework/05_coursework_indexes.sql).
+Уникальны комбинации `geo_unit(field_id, reservoir_id, layer_id)`, `counting_object(field_id, code)` и `assessment_version(as_of_date, version_no)`. Периоды одной пары «объект — геологическая единица» защищены `EXCLUDE`. Рабочий DDL включает [схему](../ddl/schema.sql), [словарь](../ddl/data_dictionary.sql), [правила выпуска](../ddl/release_integrity.sql), [проверку дат](../ddl/approval_date.sql) и [аналитические индексы](../ddl/analytics_indexes.sql).

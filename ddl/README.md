@@ -1,11 +1,11 @@
-# Физическая модель PostgreSQL
+# Схема PostgreSQL
 
-| Скрипт | Назначение |
+| Файл | Назначение |
 |---|---|
-| [02_coursework_schema.sql](coursework/02_coursework_schema.sql) | Создаёт 12 таблиц `coursework`, ключи, ограничения и триггеры версий. |
-| [03_coursework_dictionary.sql](coursework/03_coursework_dictionary.sql) | Добавляет комментарии к таблицам и полям и проверки непустого текста. |
-| [04_coursework_release_integrity.sql](coursework/04_coursework_release_integrity.sql) | После малого набора добавляет манифест новых выпусков, сверку полноты и защиту единиц. |
-| [05_coursework_indexes.sql](coursework/05_coursework_indexes.sql) | Устанавливает три индекса после базового замера планов в отдельной учебной базе. |
-| [01_schema.sql](legacy-reserves/01_schema.sql) | Создаёт `reserves` для [раннего прототипа](../docs/legacy-reserves.md). |
+| [schema.sql](schema.sql) | Создаёт 12 предметных таблиц `coursework`, ключи и триггеры версий. |
+| [data_dictionary.sql](data_dictionary.sql) | Добавляет комментарии к таблицам и полям и проверки непустого текста. |
+| [approval_date.sql](approval_date.sql) | Проверяет, что утверждение оценки приходится на дату состояния запасов или позже. |
+| [release_integrity.sql](release_integrity.sql) | После малого набора добавляет перечень ожидаемых позиций, проверку полноты выпусков и защиту единиц. |
+| [analytics_indexes.sql](analytics_indexes.sql) | Устанавливает три индекса для аналитических запросов. При ручном сравнении планов применяется после базового замера. |
 
-[Полный порядок установки](../README.md#как-запустить-курсовую) включает начальные данные, функцию и сборку витрины.
+[Порядок установки](../README.md#как-запустить-курсовую)

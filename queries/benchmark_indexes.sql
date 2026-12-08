@@ -1,4 +1,4 @@
--- Выполняется до и после ddl/coursework/05_coursework_indexes.sql на одинаковом большом наборе.
+-- Выполняется до и после ddl/analytics_indexes.sql на одинаковом большом наборе.
 -- Перед сравнением обновите статистику reserve_snapshot и assessment_version в учебной базе.
 -- B-tree. Вся история одного месторождения.
 EXPLAIN (ANALYZE, BUFFERS)

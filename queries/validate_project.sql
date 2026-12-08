@@ -6,6 +6,7 @@ DO $$
 DECLARE
   released_version bigint;
   draft_version bigint;
+  north_id bigint;
   violated_constraint text;
 BEGIN
   IF (SELECT count(*) FROM coursework.reserve_snapshot) < 1000 THEN
@@ -16,6 +17,7 @@ BEGIN
   WHERE as_of_date = DATE '2025-12-31' AND version_no = 2 AND status = 'APPROVED';
   SELECT id INTO STRICT draft_version FROM coursework.assessment_version
   WHERE as_of_date = DATE '2025-12-31' AND version_no = 3 AND status = 'DRAFT';
+  SELECT id INTO STRICT north_id FROM coursework.field WHERE code = 'NORTH';
 
   INSERT INTO source.assessment_expected_position
     (version_id, field_id, object_no, commodity_id, category_id, metric_id)
@@ -26,7 +28,7 @@ BEGIN
     (version_id, field_id, object_no, commodity_id, category_id, metric_id, quantity)
   SELECT draft_version, field_id, object_no, commodity_id, category_id, metric_id, quantity
   FROM coursework.reserve_snapshot
-  WHERE version_id = released_version AND field_id = (SELECT id FROM coursework.field WHERE code = 'NORTH');
+  WHERE version_id = released_version AND field_id = north_id;
 
   BEGIN
     UPDATE coursework.assessment_version
@@ -103,6 +105,32 @@ BEGIN
     (SELECT * FROM actual EXCEPT ALL SELECT * FROM expected)
   ) THEN
     RAISE EXCEPTION 'Факты витрины отличаются от последних утверждённых оценок';
+  END IF;
+
+  -- Дозагружаем недостающие позиции, чтобы проверка полноты пропустила выпуск к проверке дат.
+  INSERT INTO coursework.reserve_snapshot
+    (version_id, field_id, object_no, commodity_id, category_id, metric_id, quantity)
+  SELECT draft_version, field_id, object_no, commodity_id, category_id, metric_id, quantity
+  FROM coursework.reserve_snapshot
+  WHERE version_id = released_version AND field_id <> north_id;
+
+  BEGIN
+    UPDATE coursework.assessment_version
+    SET status = 'APPROVED', document_ref = 'Пробный протокол', approved_on = as_of_date - 1
+    WHERE id = draft_version;
+    RAISE EXCEPTION 'Выпуск ошибочно утверждён раньше даты состояния запасов';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS violated_constraint = CONSTRAINT_NAME;
+    IF violated_constraint IS DISTINCT FROM 'assessment_version_approval_not_before_as_of' THEN
+      RAISE;
+    END IF;
+  END;
+
+  UPDATE coursework.assessment_version
+  SET status = 'APPROVED', document_ref = 'Пробный протокол', approved_on = as_of_date
+  WHERE id = draft_version;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Тестовый выпуск с совпадающими датами не утверждён';
   END IF;
 END;
 $$;
