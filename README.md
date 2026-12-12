@@ -1,6 +1,6 @@
 # База данных запасов углеводородов по месторождениям
 
-Курсовой проект на PostgreSQL. В схеме `reserves` хранятся оценки первоначальных геологических и извлекаемых запасов нефти, газа и газового конденсата. Выполнены пункты 1–8 [требований курсовой работы](docs/checklist.md).
+Курсовой проект на PostgreSQL. В схеме `reserves` хранятся оценки первоначальных геологических и извлекаемых запасов нефти, газа и газового конденсата. Выполнены пункты 1–9 [требований курсовой работы](docs/checklist.md).
 
 ## Материалы курсовой
 
@@ -14,6 +14,7 @@
 | 6 | [Генератор учебных данных](data/02_generate.sql) · [Распределение оценок](data/README.md) · [Проверка данных](tests/02_data.sql) |
 | 7 | [Три индекса](queries/01_indexes.sql) · [Сравнение планов](#индексы-и-планы-выполнения) · [Полный вывод EXPLAIN ANALYZE](queries/explain_results.txt) |
 | 8 | [Пять запросов и примеры результатов](queries/README.md#пункт-8-бизнес-вопросы) · [Проверка запросов](tests/04_queries.sh) |
+| 9 | [Функция изменения оценки в процентах](queries/09_change_pct.sql) · [Тестовые вызовы](tests/06_change_pct.sql) |
 
 ## Как устроен учёт
 
@@ -91,24 +92,27 @@ psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/02_generate.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/02_normalization.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -1 -f queries/01_indexes.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/03_reader.sql
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/09_change_pct.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/02_data.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/03_normalization.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/05_reader.sql
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/06_change_pct.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/03_compare.sql
 ```
 
 ### Docker Compose
 
-Для запуска в Docker используйте `docker compose up -d --wait`. При первом запуске с пустым томом `reserves_db` контейнер создаст схему `reserves`, заполнит справочники, загрузит оценки, подготовит пример в схеме `normalization` и создаст три индекса и роль чтения.
+Для запуска в Docker используйте `docker compose up -d --wait`. При первом запуске с пустым томом `reserves_db` контейнер создаст схему `reserves`, заполнит справочники, загрузит оценки, подготовит пример в схеме `normalization` и создаст три индекса, роль чтения и функцию расчёта изменения запасов.
 
-Если том уже содержит схему и справочники из пункта 5, выполните оставшиеся шаги в работающем контейнере. Для базы с оценками и примером нормализации достаточно двух последних команд.
+Если том уже содержит схему и справочники из пункта 5, выполните оставшиеся шаги в работающем контейнере. Для базы с оценками и примером нормализации выполните команды начиная с установки индексов.
 
 ```bash
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < data/02_generate.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < ddl/02_normalization.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -1 -f /coursework/queries/01_indexes.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < ddl/03_reader.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < queries/09_change_pct.sql
 ```
 
 Проверки в контейнере выполняются отдельно.
@@ -118,6 +122,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_re
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/02_data.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/03_normalization.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/05_reader.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/06_change_pct.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -f /coursework/queries/03_compare.sql
 ```
 
@@ -127,7 +132,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_re
 
 Для [показа нормализации](docs/04_normalization.md#как-показать-пример-в-dbeaver) откройте **Схемы → normalization → Таблицы**. В каждой из семи таблиц от 100 до 2 708 строк. Для демонстрации добавлены 20 условных месторождений только в `normalization`. Справочники сырья и категорий используются из `reserves`. В узле «Представления» результат `check_result` должен показывать 2 708 исходных и 2 708 восстановленных строк без расхождений. Повторный запуск `ddl/02_normalization.sql` перезаполняет демонстрационные таблицы.
 
-Тест схемы откатывает пробные изменения. Тест данных работает только на чтение и сравнивает содержимое таблиц с контрольным набором. При повторном запуске генератор сохраняет существующие оценки. Сравнение планов временно снимает три индекса в транзакции и восстанавливает их откатом. Запускайте его в учебной базе без параллельной работы с таблицами. Следующие этапы — функция PL/pgSQL и [аналитическая витрина](mart/README.md).
+Тест схемы откатывает пробные изменения. Тест данных работает только на чтение и сравнивает содержимое таблиц с контрольным набором. При повторном запуске генератор сохраняет существующие оценки. Сравнение планов временно снимает три индекса в транзакции и восстанавливает их откатом. Запускайте его в учебной базе без параллельной работы с таблицами. Следующий этап — [аналитическая витрина](mart/README.md).
 
 ## Архив
 

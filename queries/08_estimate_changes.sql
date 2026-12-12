@@ -19,6 +19,7 @@ SELECT o.calc_object_id, o.name AS object_name, r.code AS resource_code,
        c.code AS category_code, r.unit, lag(h.as_of_date) OVER w AS previous_date,
        h.as_of_date, h.geological, h.geological - lag(h.geological) OVER w AS geological_change,
        h.recoverable, h.recoverable - lag(h.recoverable) OVER w AS recoverable_change,
+       reserves.reserve_change_pct(lag(h.recoverable) OVER w, h.recoverable) AS recoverable_change_pct,
        h.composition = lag(h.composition) OVER w AS same_composition
 FROM history h
 JOIN reserves.calc_object o USING (calc_object_id)
