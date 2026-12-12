@@ -1,39 +1,60 @@
 -- Пункт 4. Выполнить после data/02_generate.sql.
 -- Перезапуск обновляет только демонстрационные копии. В reserves данные не меняются.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 CREATE SCHEMA IF NOT EXISTS normalization;
 COMMENT ON SCHEMA normalization IS 'Пункт 4. Учебная ведомость запасов от повторяющихся групп до 3НФ.';
 SET LOCAL search_path = pg_catalog, normalization, pg_temp;
 
--- Выборка по обозначениям из генератора не зависит от значений последовательностей.
+-- Для короткого примера на защите оставляем у УЧ-003 ровно четыре позиции.
+-- Для остальных учебных месторождений берём все оценки за две даты.
 CREATE TEMP TABLE selected_lines ON COMMIT DROP AS
-WITH sample(object_name, resource_code, category_code, as_of_date) AS (
-    VALUES ('ПО-003-01', 'OIL', 'C1', DATE '2024-12-31'),
-           ('ПО-003-01', 'OIL', 'C2', DATE '2024-12-31'),
-           ('ПО-003-02', 'GAS', 'C1', DATE '2024-12-31'),
-           ('ПО-003-01', 'OIL', 'C1', DATE '2025-12-31')
-)
 SELECT o.calc_object_id, o.name AS object_name, f.field_id, f.name AS field_name,
        r.resource_type_id, r.name AS resource_name, r.unit, k.category_id,
        k.code AS category_code, l.as_of_date, l.geological, l.recoverable
-FROM sample s
-JOIN reserves.calc_object o ON o.name = s.object_name
-JOIN reserves.field f ON f.field_id = o.field_id
-JOIN reserves.resource_type r ON r.code = s.resource_code
-JOIN reserves.reserve_category k ON k.code = s.category_code
-JOIN reserves.reserve_line l ON l.calc_object_id = o.calc_object_id
-    AND l.resource_type_id = r.resource_type_id AND l.category_id = k.category_id
-    AND l.as_of_date = s.as_of_date
-WHERE f.name = 'УЧ-003 Северо-Лесное';
+FROM reserves.reserve_line l
+JOIN reserves.calc_object o USING (calc_object_id)
+JOIN reserves.field f USING (field_id)
+JOIN reserves.resource_type r USING (resource_type_id)
+JOIN reserves.reserve_category k USING (category_id)
+WHERE f.name LIKE 'УЧ-%' AND l.as_of_date IN (DATE '2024-12-31', DATE '2025-12-31')
+  AND (f.name <> 'УЧ-003 Северо-Лесное'
+       OR (o.name, r.code, k.code, l.as_of_date) IN (
+           ('ПО-003-01', 'OIL', 'C1', DATE '2024-12-31'),
+           ('ПО-003-01', 'OIL', 'C2', DATE '2024-12-31'),
+           ('ПО-003-02', 'GAS', 'C1', DATE '2024-12-31'),
+           ('ПО-003-01', 'OIL', 'C1', DATE '2025-12-31')
+       ));
 
-ALTER TABLE selected_lines ADD UNIQUE (object_name, resource_type_id, category_id, as_of_date);
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM selected_lines) <> 4 THEN
-        RAISE EXCEPTION 'Для показа нужны четыре оценки из data/02_generate.sql. Проверьте исходные данные.';
+    IF (SELECT count(DISTINCT field_id) FROM selected_lines) < 80
+       OR (SELECT count(*) FROM selected_lines WHERE field_name = 'УЧ-003 Северо-Лесное') <> 4 THEN
+        RAISE EXCEPTION 'Проверьте загрузку учебных данных из data/02_generate.sql';
     END IF;
 END;
 $$;
+
+-- Только для normalization добавляем 20 условных месторождений с одним
+-- объектом и двумя оценками нефти C1. Их ID лежат за пределами исходного набора.
+WITH bounds AS (
+    SELECT (SELECT max(field_id) FROM reserves.field) AS last_field,
+           (SELECT max(calc_object_id) FROM reserves.calc_object) AS last_object
+), additional AS (
+    SELECT last_object + n AS object_id, last_field + n AS field_id,
+           lpad(n::text, 2, '0') AS suffix, make_date(y, 12, 31) AS as_of_date,
+           (250 + 8 * n * n) * (1 + (y - 2024) * (n % 9 - 4) / 100.0) AS amount,
+           0.21 + (n % 12) / 100.0 AS recovery
+    FROM bounds CROSS JOIN generate_series(1, 20) AS g(n)
+    CROSS JOIN generate_series(2024, 2025) AS d(y)
+)
+INSERT INTO selected_lines
+SELECT a.object_id, 'ДЕМО-Объект-' || a.suffix, a.field_id, 'ДЕМО-Месторождение-' || a.suffix,
+       r.resource_type_id, r.name, r.unit, k.category_id, k.code,
+       a.as_of_date, round(a.amount, 3), round(a.amount * a.recovery, 3)
+FROM additional a
+JOIN reserves.resource_type r ON r.code = 'OIL'
+JOIN reserves.reserve_category k ON k.code = 'C1';
 
 -- 0НФ. В одной ячейке находится список позиций по объекту на дату.
 CREATE TABLE IF NOT EXISTS normalization.demo_01_reserves_0nf (
@@ -64,16 +85,7 @@ CREATE TABLE IF NOT EXISTS normalization.demo_02_reserves_1nf (
     PRIMARY KEY (calc_object_id, resource_type_id, category_id, as_of_date)
 );
 
--- 2НФ. Справочники нужны и на следующем этапе, поэтому создаются один раз.
-CREATE TABLE IF NOT EXISTS normalization.ref_resource_type (
-    resource_type_id integer PRIMARY KEY,
-    name text NOT NULL,
-    unit text NOT NULL
-);
-CREATE TABLE IF NOT EXISTS normalization.ref_reserve_category (
-    category_id integer PRIMARY KEY,
-    code text NOT NULL UNIQUE
-);
+-- 2НФ и 3НФ используют общие справочники сырья и категорий из reserves.
 CREATE TABLE IF NOT EXISTS normalization.demo_03_objects_2nf (
     calc_object_id integer PRIMARY KEY,
     object_name text NOT NULL,
@@ -82,8 +94,8 @@ CREATE TABLE IF NOT EXISTS normalization.demo_03_objects_2nf (
 );
 CREATE TABLE IF NOT EXISTS normalization.demo_04_reserves_2nf (
     calc_object_id integer REFERENCES demo_03_objects_2nf,
-    resource_type_id integer REFERENCES ref_resource_type,
-    category_id integer REFERENCES ref_reserve_category,
+    resource_type_id integer REFERENCES reserves.resource_type,
+    category_id integer REFERENCES reserves.reserve_category,
     as_of_date date NOT NULL,
     geological numeric(20,3) NOT NULL,
     recoverable numeric(20,3) NOT NULL,
@@ -103,8 +115,8 @@ CREATE TABLE IF NOT EXISTS normalization.demo_06_calc_object_3nf (
 CREATE TABLE IF NOT EXISTS normalization.demo_07_reserve_line_3nf (
     reserve_line_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     calc_object_id integer NOT NULL REFERENCES demo_06_calc_object_3nf,
-    resource_type_id integer NOT NULL REFERENCES ref_resource_type,
-    category_id integer NOT NULL REFERENCES ref_reserve_category,
+    resource_type_id integer NOT NULL REFERENCES reserves.resource_type,
+    category_id integer NOT NULL REFERENCES reserves.reserve_category,
     as_of_date date NOT NULL,
     geological numeric(20,3) NOT NULL,
     recoverable numeric(20,3) NOT NULL,
@@ -114,10 +126,29 @@ CREATE TABLE IF NOT EXISTS normalization.demo_07_reserve_line_3nf (
 
 -- Обновление снимка атомарно. Другие таблицы схемы не затрагиваются.
 TRUNCATE normalization.demo_01_reserves_0nf, normalization.demo_02_reserves_1nf,
-         normalization.ref_resource_type, normalization.ref_reserve_category,
          normalization.demo_03_objects_2nf, normalization.demo_04_reserves_2nf,
          normalization.demo_05_field_3nf, normalization.demo_06_calc_object_3nf,
          normalization.demo_07_reserve_line_3nf RESTART IDENTITY;
+
+-- Переход с первой версии демонстрации. CREATE TABLE IF NOT EXISTS
+-- не меняет ранее созданные внешние ключи. Переносим их до заполнения.
+DO $$
+BEGIN
+    IF to_regclass('normalization.ref_resource_type') IS NOT NULL
+       OR to_regclass('normalization.ref_reserve_category') IS NOT NULL THEN
+        ALTER TABLE normalization.demo_04_reserves_2nf
+            DROP CONSTRAINT demo_04_reserves_2nf_resource_type_id_fkey,
+            DROP CONSTRAINT demo_04_reserves_2nf_category_id_fkey,
+            ADD FOREIGN KEY (resource_type_id) REFERENCES reserves.resource_type,
+            ADD FOREIGN KEY (category_id) REFERENCES reserves.reserve_category;
+        ALTER TABLE normalization.demo_07_reserve_line_3nf
+            DROP CONSTRAINT demo_07_reserve_line_3nf_resource_type_id_fkey,
+            DROP CONSTRAINT demo_07_reserve_line_3nf_category_id_fkey,
+            ADD FOREIGN KEY (resource_type_id) REFERENCES reserves.resource_type,
+            ADD FOREIGN KEY (category_id) REFERENCES reserves.reserve_category;
+    END IF;
+END;
+$$;
 
 INSERT INTO demo_01_reserves_0nf
 SELECT calc_object_id, object_name, field_id, field_name, as_of_date,
@@ -128,7 +159,7 @@ SELECT calc_object_id, object_name, field_id, field_name, as_of_date,
        ) ORDER BY resource_type_id, category_code)
 FROM selected_lines
 GROUP BY calc_object_id, object_name, field_id, field_name, as_of_date
-ORDER BY as_of_date, calc_object_id;
+ORDER BY (field_name = 'УЧ-003 Северо-Лесное') DESC, as_of_date, calc_object_id;
 
 INSERT INTO demo_02_reserves_1nf
 SELECT s.calc_object_id, s.object_name, s.field_id, s.field_name,
@@ -140,10 +171,6 @@ CROSS JOIN LATERAL jsonb_to_recordset(s.estimates) AS e(
     category_code text, geological numeric(20,3), recoverable numeric(20,3)
 );
 
-INSERT INTO ref_resource_type
-SELECT DISTINCT resource_type_id, resource_name, unit FROM demo_02_reserves_1nf;
-INSERT INTO ref_reserve_category
-SELECT DISTINCT category_id, category_code FROM demo_02_reserves_1nf;
 INSERT INTO demo_03_objects_2nf
 SELECT DISTINCT calc_object_id, object_name, field_id, field_name FROM demo_02_reserves_1nf;
 INSERT INTO demo_04_reserves_2nf
@@ -158,9 +185,11 @@ INSERT INTO demo_07_reserve_line_3nf
     (calc_object_id, resource_type_id, category_id, as_of_date, geological, recoverable)
 SELECT calc_object_id, resource_type_id, category_id, as_of_date, geological, recoverable
 FROM demo_04_reserves_2nf
-ORDER BY as_of_date, calc_object_id, resource_type_id, category_id;
+JOIN demo_03_objects_2nf USING (calc_object_id)
+ORDER BY (field_name = 'УЧ-003 Северо-Лесное') DESC,
+         as_of_date, calc_object_id, resource_type_id, category_id;
 
--- Восстановление исходных полей без обращения к reserves.
+-- Восстановление по таблицам 3НФ и двум справочникам основной модели.
 CREATE OR REPLACE VIEW normalization.sheet_from_3nf AS
 SELECT o.calc_object_id, o.name AS object_name, f.field_id, f.name AS field_name,
        r.resource_type_id, r.name AS resource_name, r.unit, k.category_id,
@@ -168,8 +197,12 @@ SELECT o.calc_object_id, o.name AS object_name, f.field_id, f.name AS field_name
 FROM demo_07_reserve_line_3nf l
 JOIN demo_06_calc_object_3nf o USING (calc_object_id)
 JOIN demo_05_field_3nf f USING (field_id)
-JOIN ref_resource_type r USING (resource_type_id)
-JOIN ref_reserve_category k USING (category_id);
+JOIN reserves.resource_type r USING (resource_type_id)
+JOIN reserves.reserve_category k USING (category_id);
+
+-- Представление и внешние ключи больше не зависят от прежних копий.
+-- Без CASCADE: посторонние зависимости остановят обновление всей транзакции.
+DROP TABLE IF EXISTS normalization.ref_resource_type, normalization.ref_reserve_category;
 
 -- EXCEPT ALL сравнивает значения и кратность строк в обоих направлениях.
 CREATE OR REPLACE VIEW normalization.check_result AS
@@ -180,9 +213,18 @@ SELECT (SELECT count(*) FROM demo_02_reserves_1nf) AS original_rows,
 
 DO $$
 BEGIN
-    IF (SELECT count(*) FROM demo_01_reserves_0nf) <> 3
-       OR EXISTS (TABLE selected_lines EXCEPT ALL TABLE demo_02_reserves_1nf)
-       OR EXISTS (SELECT 1 FROM check_result WHERE original_rows <> 4 OR missing_rows + extra_rows <> 0) THEN
+    IF least((SELECT count(*) FROM demo_01_reserves_0nf),
+             (SELECT count(*) FROM demo_02_reserves_1nf),
+             (SELECT count(*) FROM demo_03_objects_2nf),
+             (SELECT count(*) FROM demo_04_reserves_2nf),
+             (SELECT count(*) FROM demo_05_field_3nf),
+             (SELECT count(*) FROM demo_06_calc_object_3nf),
+             (SELECT count(*) FROM demo_07_reserve_line_3nf)) < 100 THEN
+        RAISE EXCEPTION 'В каждой из семи таблиц должно быть не менее 100 строк';
+    END IF;
+    IF EXISTS (TABLE selected_lines EXCEPT ALL TABLE demo_02_reserves_1nf)
+       OR EXISTS (TABLE demo_02_reserves_1nf EXCEPT ALL TABLE selected_lines)
+       OR EXISTS (SELECT 1 FROM check_result WHERE missing_rows + extra_rows <> 0) THEN
         RAISE EXCEPTION 'Не удалось восстановить исходные оценки без потерь';
     END IF;
 END;
