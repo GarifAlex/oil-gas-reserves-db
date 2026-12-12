@@ -12,6 +12,7 @@ services:
       - ./ddl/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
       - ./data/01_reference.sql:/docker-entrypoint-initdb.d/02_reference.sql:ro
       - ./data/02_generate.sql:/docker-entrypoint-initdb.d/03_generate.sql:ro
+      - ./ddl/02_normalization.sql:/docker-entrypoint-initdb.d/04_normalization.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 3s

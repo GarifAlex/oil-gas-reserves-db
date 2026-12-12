@@ -9,7 +9,7 @@
 | 1 | [Описание предметной области и пять бизнес-вопросов](docs/01_domain.md) |
 | 2 | [Восемь сущностей, связи и границы модели](docs/02_entities.md) |
 | 3 | [Концептуальная, логическая и физическая модели](docs/03_models.md) |
-| 4 | [Пример нормализации ведомости и проверка 3НФ](docs/04_normalization.md) |
+| 4 | [Пример нормализации ведомости и проверка 3НФ](docs/04_normalization.md) · [Таблицы для DBeaver](ddl/02_normalization.sql) · [Три аномалии](tests/03_normalization.sql) |
 | 5 | [DDL и ограничения целостности](ddl/README.md) · [Справочники](data/README.md) · [Тесты](tests/01_schema.sql) |
 | 6 | [Генератор учебных данных](data/02_generate.sql) · [Распределение оценок](data/README.md) · [Проверка данных](tests/02_data.sql) |
 
@@ -55,18 +55,21 @@ createdb oil_gas_reserves
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/01_reference.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/02_generate.sql
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/02_normalization.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/02_data.sql
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/03_normalization.sql
 ```
 
 ### Docker Compose
 
-Для запуска в Docker используйте `docker compose up -d --wait`. При первом запуске с пустым томом `reserves_db` контейнер создаст схему, заполнит справочники и загрузит оценки.
+Для запуска в Docker используйте `docker compose up -d --wait`. При первом запуске с пустым томом `reserves_db` контейнер создаст схему `reserves`, заполнит справочники, загрузит оценки и подготовит пример в схеме `normalization`.
 
-Если том уже содержит схему и справочники из пункта 5, загрузите данные в работающий контейнер один раз.
+Если том уже содержит схему и справочники из пункта 5, выполните оставшиеся шаги в работающем контейнере. Если оценки уже загружены, достаточно второй команды.
 
 ```bash
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < data/02_generate.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < ddl/02_normalization.sql
 ```
 
 Проверки в контейнере выполняются отдельно.
@@ -74,11 +77,14 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_re
 ```bash
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/01_schema.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/02_data.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/03_normalization.sql
 ```
 
 ### Проверка установки
 
 В DBeaver откройте **oil_gas_reserves → Схемы → reserves → Таблицы**. Для локального сервера используется порт 5432, для Docker по умолчанию 5433. После установки в справочниках три вида сырья и пять категорий.
+
+Для [показа нормализации](docs/04_normalization.md#как-показать-пример-в-dbeaver) откройте **Схемы → normalization → Таблицы**. В узле «Представления» результат `check_result` должен содержать 4 исходные и 4 восстановленные строки без расхождений. Повторный запуск `ddl/02_normalization.sql` перезаполняет демонстрационные таблицы.
 
 Тест схемы откатывает пробные изменения. Тест данных работает только на чтение и сравнивает содержимое таблиц с контрольным набором. При повторном запуске генератор сохраняет существующие оценки. Следующие этапы — [индексы, запросы и функция](queries/README.md) и [аналитическая витрина](mart/README.md).
 
