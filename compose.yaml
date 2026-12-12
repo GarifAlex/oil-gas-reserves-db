@@ -16,6 +16,8 @@ services:
       - ./queries/01_indexes.sql:/docker-entrypoint-initdb.d/05_indexes.sql:ro
       - ./ddl/03_reader.sql:/docker-entrypoint-initdb.d/06_reader.sql:ro
       - ./queries/09_change_pct.sql:/docker-entrypoint-initdb.d/07_change_pct.sql:ro
+      - ./mart/01_schema.sql:/docker-entrypoint-initdb.d/08_mart_schema.sql:ro
+      - ./mart/02_load.sql:/docker-entrypoint-initdb.d/09_mart_load.sql:ro
       - ./queries:/coursework/queries:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
