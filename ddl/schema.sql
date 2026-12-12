@@ -1,3 +1,4 @@
+-- Архив схемы coursework. Для актуальной модели используйте ddl/01_schema.sql.
 BEGIN;
 
 CREATE SCHEMA coursework;
