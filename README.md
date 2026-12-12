@@ -1,6 +1,6 @@
 # База данных запасов углеводородов по месторождениям
 
-Курсовой проект на PostgreSQL. В схеме `reserves` хранятся оценки первоначальных геологических и извлекаемых запасов нефти, газа и газового конденсата. Выполнены пункты 1–6 [требований курсовой работы](docs/checklist.md).
+Курсовой проект на PostgreSQL. В схеме `reserves` хранятся оценки первоначальных геологических и извлекаемых запасов нефти, газа и газового конденсата. Выполнены пункты 1–7 [требований курсовой работы](docs/checklist.md).
 
 ## Материалы курсовой
 
@@ -12,6 +12,7 @@
 | 4 | [Пример нормализации ведомости и проверка 3НФ](docs/04_normalization.md) · [Таблицы для DBeaver](ddl/02_normalization.sql) · [Три аномалии](tests/03_normalization.sql) |
 | 5 | [DDL и ограничения целостности](ddl/README.md) · [Справочники](data/README.md) · [Тесты](tests/01_schema.sql) |
 | 6 | [Генератор учебных данных](data/02_generate.sql) · [Распределение оценок](data/README.md) · [Проверка данных](tests/02_data.sql) |
+| 7 | [Три индекса](queries/01_indexes.sql) · [Сравнение планов](#индексы-и-планы-выполнения) · [Полный вывод EXPLAIN ANALYZE](queries/explain_results.txt) |
 
 ## Как устроен учёт
 
@@ -38,6 +39,24 @@
 
 В [описании набора](data/README.md) приведены допущения генератора и пример изменения оценки при замене пласта.
 
+## Индексы и планы выполнения
+
+На локальном PostgreSQL 19.0 выполнены [три запроса](queries/02_explain.sql) до и после добавления индексов. В базе 501 подсчётный объект и 6 956 оценок. Перед каждой серией выполнен `ANALYZE`. Основные ключи и ограничения оставались включёнными. Планировщик выбирал способ чтения самостоятельно.
+
+| Операция | Индекс | План чтения до → после | Медиана времени до → после, мс | Обращения к буферам до → после |
+|---|---|---|---:|---:|
+| A. Объекты месторождения УЧ-080 | B-tree по `calc_object.field_id` | Seq Scan → Index Scan | 0,017 → 0,007 | 5 → 3 |
+| B. Нефть, категория B1, 31.12.2025 | Составной B-tree по `resource_type_id, category_id, as_of_date` | Seq Scan → Bitmap Heap Scan | 0,157 → 0,013 | 60 → 13 |
+| C. Суммы по месторождениям и видам сырья на 31.12.2022 | BRIN по `reserve_line.as_of_date` | Seq Scan → Bitmap Heap Scan | 0,381 → 0,273 | 62 → 18 |
+
+**Наибольшее сокращение времени дал составной индекс.** В запросе B из 6 956 оценок подошли 52. До индекса сервер отбросил 6 904 строки при просмотре таблицы. После создания индекса он выбрал нужные строки на девяти страницах таблицы. В запросе A поиск пяти объектов тоже ускорился, но на небольшой таблице выигрыш составил всего 0,010 мс.
+
+Для запроса C важен порядок загрузки данных. Генератор записывает оценки по возрастанию даты. BRIN хранит границы дат для каждых двух страниц. Для 1 050 оценок указанной даты хватило 12 страниц таблицы из 58. При повторной проверке PostgreSQL отбросил 390 строк с другими датами. После группировки получено 148 итогов. Если оценки за разные годы перемешаны, польза BRIN может снизиться.
+
+Двусторонняя проверка через `EXCEPT ALL` подтвердила совпадение всех строк до и после добавления индексов для каждого из трёх запросов.
+
+После прогрева выполнено семь серий. Время — медиана `Execution Time` отдельно для каждого столбца. Обращения к кэшу взяты из `Buffers: shared hit` верхнего узла без суммирования дочерних узлов. Во всех семи сериях эти числа совпали. При первом запуске на чистой базе запросы A и C с индексами оказались медленнее. На таком объёме время зависит от прогрева, нагрузки и версии PostgreSQL. См. [результаты семи серий и полные планы первой серии](queries/explain_results.txt) и [порядок повторения](queries/README.md).
+
 ## Запуск актуальной модели
 
 ### Локальный PostgreSQL
@@ -56,20 +75,23 @@ psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/01_reference.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/02_generate.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/02_normalization.sql
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -1 -f queries/01_indexes.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/02_data.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/03_normalization.sql
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/03_compare.sql
 ```
 
 ### Docker Compose
 
-Для запуска в Docker используйте `docker compose up -d --wait`. При первом запуске с пустым томом `reserves_db` контейнер создаст схему `reserves`, заполнит справочники, загрузит оценки и подготовит пример в схеме `normalization`.
+Для запуска в Docker используйте `docker compose up -d --wait`. При первом запуске с пустым томом `reserves_db` контейнер создаст схему `reserves`, заполнит справочники, загрузит оценки, подготовит пример в схеме `normalization` и создаст три индекса.
 
-Если том уже содержит схему и справочники из пункта 5, выполните оставшиеся шаги в работающем контейнере. Если оценки уже загружены, достаточно второй команды.
+Если том уже содержит схему и справочники из пункта 5, выполните оставшиеся шаги в работающем контейнере. Для базы с оценками и примером нормализации достаточно последней команды.
 
 ```bash
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < data/02_generate.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < ddl/02_normalization.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -1 -f /coursework/queries/01_indexes.sql
 ```
 
 Проверки в контейнере выполняются отдельно.
@@ -78,6 +100,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_re
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/01_schema.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/02_data.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/03_normalization.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -f /coursework/queries/03_compare.sql
 ```
 
 ### Проверка установки
@@ -86,7 +109,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_re
 
 Для [показа нормализации](docs/04_normalization.md#как-показать-пример-в-dbeaver) откройте **Схемы → normalization → Таблицы**. В каждой из семи таблиц от 100 до 2 708 строк. Для демонстрации добавлены 20 условных месторождений только в `normalization`. Справочники сырья и категорий используются из `reserves`. В узле «Представления» результат `check_result` должен показывать 2 708 исходных и 2 708 восстановленных строк без расхождений. Повторный запуск `ddl/02_normalization.sql` перезаполняет демонстрационные таблицы.
 
-Тест схемы откатывает пробные изменения. Тест данных работает только на чтение и сравнивает содержимое таблиц с контрольным набором. При повторном запуске генератор сохраняет существующие оценки. Следующие этапы — [индексы, запросы и функция](queries/README.md) и [аналитическая витрина](mart/README.md).
+Тест схемы откатывает пробные изменения. Тест данных работает только на чтение и сравнивает содержимое таблиц с контрольным набором. При повторном запуске генератор сохраняет существующие оценки. Сравнение планов временно снимает три индекса в транзакции и восстанавливает их откатом. Запускайте его в учебной базе без параллельной работы с таблицами. Следующие этапы — [запросы и функция](queries/README.md) и [аналитическая витрина](mart/README.md).
 
 ## Архив
 
