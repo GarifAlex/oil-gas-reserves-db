@@ -58,6 +58,19 @@
 
 После прогрева выполнено семь серий. Время — медиана `Execution Time` отдельно для каждого столбца. Обращения к кэшу взяты из `Buffers: shared hit` верхнего узла без суммирования дочерних узлов. Во всех семи сериях эти числа совпали. При первом запуске на чистой базе запросы A и C с индексами оказались медленнее. На таком объёме время зависит от прогрева, нагрузки и версии PostgreSQL. См. [результаты семи серий и полные планы первой серии](queries/explain_results.txt) и [порядок повторения](queries/README.md).
 
+## Режим чтения в DBeaver
+
+Вход остаётся административным. Для защиты от случайной правки откройте SQL-редактор и выполните обе команды в том же соединении, где будете работать с данными.
+
+```sql
+SET ROLE oil_gas_reserves_reader;
+SELECT current_user;
+```
+
+Если результат равен `oil_gas_reserves_reader`, текущая роль может читать таблицы схем `reserves` и `normalization`. Вставка, изменение, удаление строк и очистка таблиц запрещены. Другие соединения, включая отдельный редактор данных, сохраняют свои права. После переподключения включите роль заново.
+
+Для возврата к административным операциям в этом соединении выполните `RESET ROLE;`. [Установка и границы защиты](ddl/README.md#роль-чтения).
+
 ## Запуск актуальной модели
 
 ### Локальный PostgreSQL
@@ -77,22 +90,25 @@ psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/01_reference.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/02_generate.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/02_normalization.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -1 -f queries/01_indexes.sql
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/03_reader.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/02_data.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/03_normalization.sql
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/05_reader.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/03_compare.sql
 ```
 
 ### Docker Compose
 
-Для запуска в Docker используйте `docker compose up -d --wait`. При первом запуске с пустым томом `reserves_db` контейнер создаст схему `reserves`, заполнит справочники, загрузит оценки, подготовит пример в схеме `normalization` и создаст три индекса.
+Для запуска в Docker используйте `docker compose up -d --wait`. При первом запуске с пустым томом `reserves_db` контейнер создаст схему `reserves`, заполнит справочники, загрузит оценки, подготовит пример в схеме `normalization` и создаст три индекса и роль чтения.
 
-Если том уже содержит схему и справочники из пункта 5, выполните оставшиеся шаги в работающем контейнере. Для базы с оценками и примером нормализации достаточно последней команды.
+Если том уже содержит схему и справочники из пункта 5, выполните оставшиеся шаги в работающем контейнере. Для базы с оценками и примером нормализации достаточно двух последних команд.
 
 ```bash
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < data/02_generate.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < ddl/02_normalization.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -1 -f /coursework/queries/01_indexes.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < ddl/03_reader.sql
 ```
 
 Проверки в контейнере выполняются отдельно.
@@ -101,6 +117,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_re
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/01_schema.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/02_data.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/03_normalization.sql
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/05_reader.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -f /coursework/queries/03_compare.sql
 ```
 
