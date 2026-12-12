@@ -1,6 +1,8 @@
 # База данных запасов углеводородов по месторождениям
 
-Курсовой проект на PostgreSQL. В схеме `reserves` хранятся оценки первоначальных геологических и извлекаемых запасов нефти, газа и газового конденсата. Выполнены пункты 1–10 [требований курсовой работы](docs/checklist.md).
+Курсовой проект на PostgreSQL. В схеме `reserves` хранятся оценки первоначальных геологических и извлекаемых запасов нефти, газа и газового конденсата. Выполнены все 11 пунктов [требований курсовой работы](docs/checklist.md).
+
+[Запуск](#запуск-актуальной-модели) · [Схема базы](#как-устроен-учёт) · [Замеры индексов](#индексы-и-планы-выполнения) · [Пять запросов](queries/README.md#пункт-8-бизнес-вопросы) · [Витрина](mart/README.md)
 
 ## Материалы курсовой
 
@@ -16,10 +18,25 @@
 | 8 | [Пять запросов и примеры результатов](queries/README.md#пункт-8-бизнес-вопросы) · [Проверка запросов](tests/04_queries.sh) |
 | 9 | [Функция изменения оценки в процентах](queries/09_change_pct.sql) · [Тестовые вызовы](tests/06_change_pct.sql) |
 | 10 | [Витрина по Кимбаллу и SCD-2](mart/README.md) · [Пример отчёта](mart/03_report.sql) · [Сверка с источником](tests/07_mart.sql) |
+| 11 | [Репозиторий на GitHub](https://github.com/GarifAlex/oil-gas-reserves-db) · [Локальная установка](#локальный-postgresql) · [Docker Compose](#docker-compose) |
 
 ## Как устроен учёт
 
 Одна строка `reserve_line` содержит оценку для одного подсчётного объекта, вида сырья, категории и даты состояния. В таблице `calc_object_reservoir` отдельно хранится история вхождения пар «залежь — пласт» в состав объекта. Если в объект входят два пласта, его оценку включают в итог по месторождению один раз.
+
+```mermaid
+erDiagram
+  field ||..o{ calc_object : содержит
+  field ||..o{ reservoir : содержит
+  calc_object ||--o{ calc_object_reservoir : имеет
+  reservoir ||--o{ calc_object_reservoir : входит
+  formation ||--o{ calc_object_reservoir : входит
+  calc_object ||..o{ reserve_line : имеет
+  resource_type ||..o{ reserve_line : характеризует
+  reserve_category ||..o{ reserve_line : классифицирует
+```
+
+Двойная черта обозначает одну обязательную запись, кружок с «вороньей лапкой» — от нуля до многих. Сплошная линия означает, что ключ родителя входит в первичный ключ дочерней таблицы.
 
 | Что хранится | Таблицы |
 |---|---|
@@ -75,6 +92,13 @@ SELECT current_user;
 
 ## Запуск актуальной модели
 
+Выберите один способ установки. Команды рассчитаны на запуск из корня проекта в отдельной учебной базе. Для локальной установки нужны PostgreSQL 15 или новее с доступным расширением `btree_gist`, клиент `psql`, Bash и права администратора для создания роли чтения. В Docker установка выполняется от пользователя `coursework`.
+
+```bash
+git clone https://github.com/GarifAlex/oil-gas-reserves-db.git
+cd oil-gas-reserves-db
+```
+
 ### Локальный PostgreSQL
 
 В macOS с Postgres.app, если терминал не находит `psql`, добавьте каталог утилит в путь текущего сеанса.
@@ -99,6 +123,7 @@ psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f mart/02_load.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/02_data.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/03_normalization.sql
+bash tests/04_queries.sh -d oil_gas_reserves
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/05_reader.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/06_change_pct.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/07_mart.sql
@@ -133,7 +158,15 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_re
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -f /coursework/queries/03_compare.sql
 ```
 
+Для проверки пяти бизнес-запросов в Docker запустите тест с компьютера, на котором установлены Bash и `psql`. Порт по умолчанию — 5433. При запросе пароля укажите значение `COURSEWORK_DB_PASSWORD` из [настроек Compose](compose.yaml), по умолчанию `coursework`.
+
+```bash
+bash tests/04_queries.sh -h 127.0.0.1 -p 5433 -U coursework -d oil_gas_reserves
+```
+
 ### Проверка установки
+
+Для проверки отчётов выполните [пример из витрины](mart/03_report.sql). Для ПО-001-03 за 2023 год ожидается изменение −5,97 % и признак `same_composition = false`. Все пять [аналитических запросов](queries/README.md#пункт-8-бизнес-вопросы) можно открыть в DBeaver после установки функции пункта 9.
 
 В DBeaver откройте **oil_gas_reserves → Схемы → reserves → Таблицы**. Для локального сервера используется порт 5432, для Docker по умолчанию 5433. После установки в справочниках три вида сырья и пять категорий.
 
