@@ -221,6 +221,22 @@ ORDER BY s.as_of_date, s.calc_object_id, s.resource_type_id, s.category_id;
 
 DO $$
 BEGIN
+    IF EXISTS (
+        SELECT 1 FROM calc_object_reservoir c
+        JOIN calc_object o USING (calc_object_id)
+        JOIN reservoir r USING (reservoir_id)
+        WHERE o.field_id <> r.field_id
+    ) OR EXISTS (
+        SELECT 1 FROM reserve_line l
+        WHERE NOT EXISTS (
+            SELECT 1 FROM calc_object_reservoir c
+            WHERE c.calc_object_id = l.calc_object_id
+              AND c.valid_from <= l.as_of_date AND (c.valid_to IS NULL OR c.valid_to > l.as_of_date)
+        )
+    ) THEN
+        RAISE EXCEPTION 'Ошибочная привязка залежи или отсутствие состава на дату оценки';
+    END IF;
+
     IF (SELECT count(*) FROM seed_line) < 1000 THEN
         RAISE EXCEPTION 'Генератор подготовил меньше 1 000 оценок';
     END IF;

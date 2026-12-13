@@ -27,11 +27,6 @@ BEGIN
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        INSERT INTO calc_object_reservoir VALUES (-1, -2, -1, '2024-01-01', NULL);
-        RAISE EXCEPTION 'Принята залежь другого месторождения';
-    EXCEPTION WHEN check_violation THEN NULL;
-    END;
-    BEGIN
         INSERT INTO calc_object_reservoir VALUES (-1, -1, -3, '2024-01-01', NULL);
         RAISE EXCEPTION 'Принят отсутствующий пласт';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
@@ -51,11 +46,6 @@ BEGIN
         VALUES (-2, -1, oil, cat, '2024-01-01', 500, 140);
         RAISE EXCEPTION 'Принят повтор оценки';
     EXCEPTION WHEN unique_violation THEN NULL;
-    END;
-    BEGIN
-        UPDATE reserve_line SET as_of_date = '2025-01-01' WHERE reserve_line_id = -1;
-        RAISE EXCEPTION 'Верхняя граница ошибочно включена в период';
-    EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
         UPDATE reserve_line SET recoverable = 401 WHERE reserve_line_id = -1;
@@ -79,41 +69,25 @@ BEGIN
     END;
     BEGIN
         UPDATE resource_type SET unit = 'т' WHERE resource_type_id = oil;
-        RAISE EXCEPTION 'Изменена единица использованного вида сырья';
+        RAISE EXCEPTION 'Принята неверная единица нефти';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        UPDATE reserve_category SET code = 'B1' WHERE category_id = cat;
-        RAISE EXCEPTION 'Изменён код использованной категории';
+        UPDATE reserve_category SET code = 'X' WHERE category_id = cat;
+        RAISE EXCEPTION 'Принят неизвестный код категории';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        UPDATE reservoir SET field_id = -2 WHERE reservoir_id = -1;
-        RAISE EXCEPTION 'Изменено месторождение связанной залежи';
-    EXCEPTION WHEN check_violation THEN NULL;
+        DELETE FROM calc_object WHERE calc_object_id = -1;
+        RAISE EXCEPTION 'Удалён объект с зависимыми записями';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
     END;
-    BEGIN
-        UPDATE calc_object SET field_id = -2 WHERE calc_object_id = -1;
-        RAISE EXCEPTION 'Изменено месторождение связанного объекта';
-    EXCEPTION WHEN check_violation THEN NULL;
-    END;
-    BEGIN
-        UPDATE calc_object_reservoir SET calc_object_id = -2 WHERE calc_object_id = -1;
-        SET CONSTRAINTS composition_covers_lines IMMEDIATE;
-        RAISE EXCEPTION 'Перенос состава оставил оценку без покрытия';
-    EXCEPTION WHEN check_violation THEN NULL;
-    END;
-    BEGIN
-        DELETE FROM calc_object_reservoir WHERE calc_object_id = -1;
-        SET CONSTRAINTS composition_covers_lines IMMEDIATE;
-        RAISE EXCEPTION 'Удалён последний действующий элемент состава';
-    EXCEPTION WHEN check_violation THEN NULL;
-    END;
-
-    -- При замене состава проверяется результат всей транзакции.
-    DELETE FROM calc_object_reservoir WHERE calc_object_id = -1;
-    INSERT INTO calc_object_reservoir VALUES (-1, -1, -2, '2024-01-01', NULL);
-    SET CONSTRAINTS composition_covers_lines IMMEDIATE;
+    IF EXISTS (
+        SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+        WHERE c.relnamespace = 'reserves'::regnamespace AND NOT t.tgisinternal
+    ) THEN
+        RAISE EXCEPTION 'В схеме reserves остались пользовательские триггеры';
+    END IF;
     UPDATE reserve_line SET geological = 0, recoverable = 0 WHERE reserve_line_id = -1;
 END;
 $$;

@@ -80,151 +80,20 @@ CREATE TABLE IF NOT EXISTS reserves.reserve_line (
     )
 );
 
--- Блокировки родительских строк действуют до конца транзакции.
--- Связь нельзя создать одновременно со сменой месторождения у её участников.
-CREATE OR REPLACE FUNCTION reserves.check_composition_field() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, reserves AS $$
-DECLARE
-    object_field integer;
-    reservoir_field integer;
-BEGIN
-    SELECT o.field_id, r.field_id INTO object_field, reservoir_field
-    FROM calc_object o CROSS JOIN reservoir r
-    WHERE o.calc_object_id = NEW.calc_object_id AND r.reservoir_id = NEW.reservoir_id
-    FOR SHARE OF o, r;
-
-    IF object_field <> reservoir_field THEN
-        RAISE EXCEPTION 'Объект % и залежь % относятся к разным месторождениям',
-            NEW.calc_object_id, NEW.reservoir_id
-            USING ERRCODE = 'check_violation', CONSTRAINT = 'composition_same_field';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-CREATE OR REPLACE TRIGGER check_composition_field
-AFTER INSERT OR UPDATE OF calc_object_id, reservoir_id ON reserves.calc_object_reservoir
-FOR EACH ROW EXECUTE FUNCTION reserves.check_composition_field();
-
--- Пока на запись нет ссылок, её можно исправить. После использования
--- изменение принадлежности или кода исказило бы ранее сохранённую историю.
-CREATE OR REPLACE FUNCTION reserves.guard_reference_change() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, reserves AS $$
-DECLARE
-    in_use boolean;
-BEGIN
-    CASE TG_TABLE_NAME
-        WHEN 'calc_object' THEN
-            in_use := EXISTS (SELECT 1 FROM calc_object_reservoir
-                              WHERE calc_object_id = OLD.calc_object_id);
-        WHEN 'reservoir' THEN
-            in_use := EXISTS (SELECT 1 FROM calc_object_reservoir
-                              WHERE reservoir_id = OLD.reservoir_id);
-        WHEN 'resource_type' THEN
-            in_use := EXISTS (SELECT 1 FROM reserve_line
-                              WHERE resource_type_id = OLD.resource_type_id);
-        WHEN 'reserve_category' THEN
-            in_use := EXISTS (SELECT 1 FROM reserve_line WHERE category_id = OLD.category_id);
-    END CASE;
-
-    IF in_use THEN
-        RAISE EXCEPTION 'Изменение в % нарушит смысл связанных записей', TG_TABLE_NAME
-            USING ERRCODE = 'check_violation', CONSTRAINT = 'reference_in_use';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-CREATE OR REPLACE TRIGGER guard_object_field
-BEFORE UPDATE OF field_id ON reserves.calc_object
-FOR EACH ROW WHEN (OLD.field_id IS DISTINCT FROM NEW.field_id)
-EXECUTE FUNCTION reserves.guard_reference_change();
-
-CREATE OR REPLACE TRIGGER guard_reservoir_field
-BEFORE UPDATE OF field_id ON reserves.reservoir
-FOR EACH ROW WHEN (OLD.field_id IS DISTINCT FROM NEW.field_id)
-EXECUTE FUNCTION reserves.guard_reference_change();
-
-CREATE OR REPLACE TRIGGER guard_resource
-BEFORE UPDATE OF code, unit ON reserves.resource_type
-FOR EACH ROW WHEN (OLD.code IS DISTINCT FROM NEW.code OR OLD.unit IS DISTINCT FROM NEW.unit)
-EXECUTE FUNCTION reserves.guard_reference_change();
-
-CREATE OR REPLACE TRIGGER guard_category
-BEFORE UPDATE OF code ON reserves.reserve_category
-FOR EACH ROW WHEN (OLD.code IS DISTINCT FROM NEW.code)
-EXECUTE FUNCTION reserves.guard_reference_change();
-
--- Оценка требует хотя бы одной действующей пары на дату состояния.
--- Несколько оценок одного объекта могут одновременно брать FOR SHARE.
-CREATE OR REPLACE FUNCTION reserves.check_line_composition() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, reserves AS $$
-BEGIN
-    PERFORM 1 FROM calc_object WHERE calc_object_id = NEW.calc_object_id FOR SHARE;
-    PERFORM 1 FROM resource_type WHERE resource_type_id = NEW.resource_type_id FOR SHARE;
-    PERFORM 1 FROM reserve_category WHERE category_id = NEW.category_id FOR SHARE;
-
-    IF NOT EXISTS (
-        SELECT 1 FROM calc_object_reservoir c
-        WHERE c.calc_object_id = NEW.calc_object_id
-          AND daterange(c.valid_from, c.valid_to, '[)') @> NEW.as_of_date
-    ) THEN
-        RAISE EXCEPTION 'У объекта % нет состава на дату %', NEW.calc_object_id, NEW.as_of_date
-            USING ERRCODE = 'check_violation', CONSTRAINT = 'line_requires_composition';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-CREATE OR REPLACE TRIGGER check_line_composition
-AFTER INSERT OR UPDATE OF calc_object_id, resource_type_id, category_id, as_of_date
-ON reserves.reserve_line
-FOR EACH ROW EXECUTE FUNCTION reserves.check_line_composition();
-
--- Проверяем старый объект и при переносе пары в другой объект.
--- Отложенная проверка позволяет заменить состав в одной транзакции.
-CREATE OR REPLACE FUNCTION reserves.check_remaining_composition() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, reserves AS $$
-BEGIN
-    PERFORM 1 FROM calc_object WHERE calc_object_id = OLD.calc_object_id FOR UPDATE;
-    IF EXISTS (
-        SELECT 1 FROM reserve_line l
-        WHERE l.calc_object_id = OLD.calc_object_id
-          AND NOT EXISTS (
-              SELECT 1 FROM calc_object_reservoir c
-              WHERE c.calc_object_id = l.calc_object_id
-                AND daterange(c.valid_from, c.valid_to, '[)') @> l.as_of_date
-          )
-    ) THEN
-        RAISE EXCEPTION 'Изменение состава оставляет оценку объекта % без действующей пары',
-            OLD.calc_object_id
-            USING ERRCODE = 'check_violation', CONSTRAINT = 'composition_covers_lines';
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
+-- При обновлении удаляем только прежние проверки проекта, без CASCADE.
+DROP TRIGGER IF EXISTS check_composition_field ON reserves.calc_object_reservoir;
+DROP TRIGGER IF EXISTS guard_object_field ON reserves.calc_object;
+DROP TRIGGER IF EXISTS guard_reservoir_field ON reserves.reservoir;
+DROP TRIGGER IF EXISTS guard_resource ON reserves.resource_type;
+DROP TRIGGER IF EXISTS guard_category ON reserves.reserve_category;
+DROP TRIGGER IF EXISTS check_line_composition ON reserves.reserve_line;
 DROP TRIGGER IF EXISTS composition_covers_lines ON reserves.calc_object_reservoir;
-CREATE CONSTRAINT TRIGGER composition_covers_lines
-AFTER UPDATE OR DELETE ON reserves.calc_object_reservoir
-DEFERRABLE INITIALLY DEFERRED
-FOR EACH ROW EXECUTE FUNCTION reserves.check_remaining_composition();
-
--- TRUNCATE обходит построчные триггеры.
-CREATE OR REPLACE FUNCTION reserves.check_empty_composition() RETURNS trigger
-LANGUAGE plpgsql SET search_path = pg_catalog, reserves AS $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM reserve_line) THEN
-        RAISE EXCEPTION 'При наличии оценок нельзя очистить состав всех объектов'
-            USING ERRCODE = 'check_violation', CONSTRAINT = 'composition_covers_lines';
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
-CREATE OR REPLACE TRIGGER check_empty_composition
-AFTER TRUNCATE ON reserves.calc_object_reservoir
-FOR EACH STATEMENT EXECUTE FUNCTION reserves.check_empty_composition();
+DROP TRIGGER IF EXISTS check_empty_composition ON reserves.calc_object_reservoir;
+DROP FUNCTION IF EXISTS reserves.check_composition_field();
+DROP FUNCTION IF EXISTS reserves.guard_reference_change();
+DROP FUNCTION IF EXISTS reserves.check_line_composition();
+DROP FUNCTION IF EXISTS reserves.check_remaining_composition();
+DROP FUNCTION IF EXISTS reserves.check_empty_composition();
 
 COMMENT ON TABLE reserves.field IS 'Месторождения углеводородов.';
 COMMENT ON COLUMN reserves.field.field_id IS 'Идентификатор месторождения.';
