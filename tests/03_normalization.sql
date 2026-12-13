@@ -21,6 +21,16 @@ BEGIN
            WHERE table_schema = 'normalization' AND table_type = 'BASE TABLE') <> 7 THEN
         RAISE EXCEPTION 'Ожидалось семь таблиц минимум по 100 строк';
     END IF;
+    -- Прежняя ведомость могла успешно восстанавливаться из собственной 3НФ,
+    -- хотя сохраняла сквозные номера из старой схемы с пропусками.
+    IF EXISTS (
+        SELECT FROM (
+            SELECT calc_object_id, row_number() OVER (ORDER BY calc_object_id) AS expected
+            FROM demo_06_calc_object_3nf
+        ) numbered WHERE calc_object_id <> expected
+    ) THEN
+        RAISE EXCEPTION 'Ведомость использует старую нумерацию. Обновите её через ddl/02_normalization.sql';
+    END IF;
     IF (SELECT count(*) FROM pg_constraint
         WHERE connamespace = 'normalization'::regnamespace AND contype = 'f'
           AND confrelid IN ('reserves.resource_type'::regclass, 'reserves.reserve_category'::regclass)) <> 4 THEN

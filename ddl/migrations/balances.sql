@@ -1,5 +1,6 @@
 -- Однократный переход с 06f52d5. Только для учебного набора.
 -- Выполнять через psql. Все операции до COMMIT откатываются при ошибке.
+-- После перехода обновите учебную ведомость по разделу «Сверка после миграции» в ddl/README.md.
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -83,4 +84,5 @@ END;
 $$;
 COMMENT ON COLUMN reserves.reserve_line.resource_type_id IS 'Вид сырья, определяющий единицу запасов и накопленной добычи.';
 COMMENT ON SCHEMA mart IS 'Учебная витрина запасов и накопленной добычи по датам состояния.';
+\ir constraint_names.sql
 COMMIT;
