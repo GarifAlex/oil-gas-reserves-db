@@ -25,17 +25,17 @@ BEGIN
     -- Независимый расчёт среднего оконной функцией.
     IF (SELECT count(*) FROM q_05_above_average) <> 63 OR EXISTS (
         WITH oil AS (
-            SELECT o.calc_object_id, l.recoverable,
+            SELECT o.field_id, o.calc_object_no, l.recoverable,
                    avg(l.recoverable) OVER (PARTITION BY o.field_id) AS mean_value
             FROM reserves.reserve_line l
-            JOIN reserves.calc_object o USING (calc_object_id)
+            JOIN reserves.calc_object o USING (field_id, calc_object_no)
             JOIN reserves.resource_type r USING (resource_type_id)
             JOIN reserves.reserve_category c USING (category_id)
             WHERE l.as_of_date = DATE '2025-12-31' AND r.code = 'OIL' AND c.code = 'C1'
         )
-        SELECT calc_object_id, recoverable, mean_value FROM oil WHERE recoverable > mean_value
+        SELECT field_id, calc_object_no, recoverable, mean_value FROM oil WHERE recoverable > mean_value
         EXCEPT ALL
-        SELECT calc_object_id, recoverable, field_average FROM q_05_above_average
+        SELECT field_id, calc_object_no, recoverable, field_average FROM q_05_above_average
     ) THEN
         RAISE EXCEPTION 'Ошибка сравнения со средним по месторождению';
     END IF;

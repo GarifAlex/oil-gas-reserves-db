@@ -15,11 +15,11 @@ BEGIN
     -- Пустой отбор проверяет доступ без изменения строк. TRUNCATE проверяем по правам.
     FOREACH operation IN ARRAY ARRAY[
         'DELETE FROM reserves.reserve_line WHERE false',
-        'DELETE FROM reserves.calc_object_reservoir WHERE false',
+        'DELETE FROM reserves.calc_object_composition WHERE false',
         'UPDATE reserves.reserve_line SET geological = 0 WHERE false',
-        'UPDATE reserves.calc_object_reservoir SET valid_to = NULL WHERE false',
+        'UPDATE reserves.calc_object_composition SET valid_to = NULL WHERE false',
         'INSERT INTO reserves.reserve_line (as_of_date) SELECT CURRENT_DATE WHERE false',
-        'INSERT INTO reserves.calc_object_reservoir (valid_from) SELECT CURRENT_DATE WHERE false',
+        'INSERT INTO reserves.calc_object_composition (valid_from) SELECT CURRENT_DATE WHERE false',
         'DELETE FROM normalization.demo_07_reserve_line_3nf WHERE false'
     ] LOOP
         BEGIN
@@ -31,7 +31,7 @@ BEGIN
     END LOOP;
 
     IF has_table_privilege('reserves.reserve_line', 'TRUNCATE')
-       OR has_table_privilege('reserves.calc_object_reservoir', 'TRUNCATE') THEN
+       OR has_table_privilege('reserves.calc_object_composition', 'TRUNCATE') THEN
         RAISE EXCEPTION 'Разрешена очистка истории';
     END IF;
 END;

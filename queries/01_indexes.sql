@@ -1,8 +1,8 @@
 -- Пункт 7. Установка после загрузки данных. Повторный запуск сохраняет индексы.
 
--- Вопрос 2. Для расчёта среднего нужны объекты того же месторождения.
-CREATE INDEX IF NOT EXISTS calc_object_field_idx
-    ON reserves.calc_object USING btree (field_id);
+-- Поиск объекта по имени перед проверкой состава. Поле field_id уже ведущее в PK.
+CREATE INDEX IF NOT EXISTS calc_object_name_idx
+    ON reserves.calc_object USING btree (name);
 
 -- Вопрос 2. В выборке заранее известны сырьё, категория и дата.
 -- Уникальный ключ reserve_line_grain начинается с объекта, который ещё не выбран.

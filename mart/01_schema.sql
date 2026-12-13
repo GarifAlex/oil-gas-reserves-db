@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS mart.dim_classification (
 
 CREATE TABLE IF NOT EXISTS mart.dim_calc_object (
     object_key integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    calc_object_id integer NOT NULL,
+    calc_object_no integer NOT NULL,
     object_name text NOT NULL,
     field_id integer NOT NULL,
     field_name text NOT NULL,
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS mart.dim_calc_object (
     valid_to date,
     is_current boolean GENERATED ALWAYS AS (valid_to IS NULL) STORED,
     CHECK (valid_to IS NULL OR valid_from < valid_to),
-    EXCLUDE USING gist (calc_object_id WITH =, daterange(valid_from, valid_to, '[)') WITH &&)
+    EXCLUDE USING gist (field_id WITH =, calc_object_no WITH =, daterange(valid_from, valid_to, '[)') WITH &&)
 );
 COMMENT ON COLUMN mart.dim_calc_object.object_key IS 'Суррогатный ключ версии объекта в пределах загрузки.';
 COMMENT ON COLUMN mart.dim_calc_object.composition IS 'Упорядоченные пары идентификаторов залежи и пласта.';

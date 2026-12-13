@@ -21,36 +21,36 @@ ORDER BY r.code, c.code;
 -- SCD-2. На каждой границе пересчитываем весь набор пар, включая пустые промежутки.
 -- Если одна пара закрылась и тут же открылась с теми же ID, новой версии нет.
 WITH boundaries AS (
-    SELECT calc_object_id, valid_from AS start_date FROM reserves.calc_object_reservoir
+    SELECT field_id, calc_object_no, valid_from AS start_date FROM reserves.calc_object_composition
     UNION
-    SELECT calc_object_id, valid_to FROM reserves.calc_object_reservoir WHERE valid_to IS NOT NULL
+    SELECT field_id, calc_object_no, valid_to FROM reserves.calc_object_composition WHERE valid_to IS NOT NULL
 ), states AS (
-    SELECT b.calc_object_id, b.start_date,
+    SELECT b.field_id, b.calc_object_no, b.start_date,
            ARRAY(
-               SELECT ARRAY[c.reservoir_id, c.formation_id]
-               FROM reserves.calc_object_reservoir c
-               WHERE c.calc_object_id = b.calc_object_id
+               SELECT ARRAY[c.reservoir_no, c.formation_no]
+               FROM reserves.calc_object_composition c
+               WHERE c.field_id = b.field_id AND c.calc_object_no = b.calc_object_no
                  AND daterange(c.valid_from, c.valid_to, '[)') @> b.start_date
-               ORDER BY c.reservoir_id, c.formation_id
+               ORDER BY c.reservoir_no, c.formation_no
            ) AS pairs
     FROM boundaries b
 ), compared AS (
-    SELECT calc_object_id, start_date, pairs,
-           lag(pairs) OVER (PARTITION BY calc_object_id ORDER BY start_date) AS prior_pairs
+    SELECT field_id, calc_object_no, start_date, pairs,
+           lag(pairs) OVER (PARTITION BY field_id, calc_object_no ORDER BY start_date) AS prior_pairs
     FROM states
 ), versions AS (
-    SELECT calc_object_id, start_date, pairs,
-           lead(start_date) OVER (PARTITION BY calc_object_id ORDER BY start_date) AS end_date
+    SELECT field_id, calc_object_no, start_date, pairs,
+           lead(start_date) OVER (PARTITION BY field_id, calc_object_no ORDER BY start_date) AS end_date
     FROM compared WHERE pairs IS DISTINCT FROM prior_pairs
 )
-INSERT INTO dim_calc_object (calc_object_id, object_name, field_id, field_name,
+INSERT INTO dim_calc_object (calc_object_no, object_name, field_id, field_name,
                              composition, valid_from, valid_to)
-SELECT o.calc_object_id, o.name, f.field_id, f.name, v.pairs, v.start_date, v.end_date
+SELECT o.calc_object_no, o.name, f.field_id, f.name, v.pairs, v.start_date, v.end_date
 FROM versions v
-JOIN reserves.calc_object o USING (calc_object_id)
+JOIN reserves.calc_object o USING (field_id, calc_object_no)
 JOIN reserves.field f USING (field_id)
 WHERE cardinality(v.pairs) > 0
-ORDER BY o.calc_object_id, v.start_date;
+ORDER BY o.field_id, o.calc_object_no, v.start_date;
 
 -- При пропуске версии LEFT JOIN даст NULL, обязательный ключ остановит загрузку.
 INSERT INTO fact_reserve (reserve_line_id, date_key, object_key, classification_key,
@@ -61,7 +61,7 @@ FROM reserves.reserve_line l
 JOIN reserves.resource_type r USING (resource_type_id)
 JOIN reserves.reserve_category c USING (category_id)
 JOIN dim_classification k ON k.resource_code = r.code AND k.category_code = c.code
-LEFT JOIN dim_calc_object o ON o.calc_object_id = l.calc_object_id
+LEFT JOIN dim_calc_object o ON o.field_id = l.field_id AND o.calc_object_no = l.calc_object_no
     AND daterange(o.valid_from, o.valid_to, '[)') @> l.as_of_date
 ORDER BY l.as_of_date, l.reserve_line_id;
 

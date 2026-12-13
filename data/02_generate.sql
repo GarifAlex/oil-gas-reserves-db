@@ -5,7 +5,7 @@ SET LOCAL search_path = pg_catalog, reserves, pg_temp;
 
 -- Имена в основной модели не являются ключами. На время сопоставления
 -- учебных обозначений с ID исключаем конкурентную загрузку и переименование.
-LOCK TABLE field, formation, reservoir, calc_object, calc_object_reservoir,
+LOCK TABLE field, formation, reservoir, calc_object, calc_object_composition,
            resource_type, reserve_category, reserve_line
     IN SHARE ROW EXCLUSIVE MODE;
 
@@ -48,11 +48,6 @@ CREATE TEMP TABLE seed_formation ON COMMIT DROP AS
 SELECT p, 'УП-' || lpad(p::text, 2, '0') AS formation_name
 FROM generate_series(1, 24) AS g(p);
 
-INSERT INTO formation (name)
-SELECT formation_name FROM seed_formation s
-WHERE NOT EXISTS (SELECT 1 FROM formation WHERE name = s.formation_name)
-ORDER BY p;
-
 -- Размер и свойства привязаны к объекту. На каждую дату они уточняются
 -- относительно одной базы, поэтому два пересчёта связаны между собой.
 CREATE TEMP TABLE seed_object ON COMMIT DROP AS
@@ -73,7 +68,7 @@ WITH numbered AS (
            cos(2 * pi() * pg_temp.draw6('size2/' || tag)) AS z
     FROM numbered a
 )
-SELECT field_id, tag, 'ПО-' || tag AS object_name, 'З-' || tag AS reservoir_name,
+SELECT field_id, n, tag, 'ПО-' || tag AS object_name, 'З-' || tag AS reservoir_name,
        1 + (f * 7 + n - 1) % 24 AS p,
        CASE WHEN history_draw < 0.10 THEN 'add'
             WHEN history_draw < 0.17 THEN 'replace'
@@ -105,56 +100,60 @@ WITH names AS (
     UNION ALL
     SELECT field_id, reservoir_name || '-доп' FROM seed_object WHERE history = 'group'
 )
-INSERT INTO reservoir (field_id, name)
-SELECT s.field_id, s.name FROM names s
+INSERT INTO reservoir (field_id, reservoir_no, name)
+SELECT s.field_id, s.num, s.name
+FROM (SELECT names.*, row_number() OVER (PARTITION BY field_id ORDER BY name COLLATE "C") AS num
+      FROM names) s
 WHERE NOT EXISTS (SELECT 1 FROM reservoir r WHERE r.field_id = s.field_id AND r.name = s.name)
 ORDER BY s.name COLLATE "C";
 
-INSERT INTO calc_object (field_id, name)
-SELECT s.field_id, s.object_name FROM seed_object s
+INSERT INTO calc_object (field_id, calc_object_no, name)
+SELECT s.field_id, s.n, s.object_name FROM seed_object s
 WHERE NOT EXISTS (SELECT 1 FROM calc_object o WHERE o.field_id = s.field_id AND o.name = s.object_name)
 ORDER BY s.tag;
 
 -- Проверяем однозначность соответствия учебных обозначений фактическим ID.
 CREATE TEMP TABLE seed_map ON COMMIT DROP AS
-SELECT s.*, o.calc_object_id, r.reservoir_id, r2.reservoir_id AS extra_id,
-       a.formation_id, b.formation_id AS next_id
+SELECT s.*, o.calc_object_no, r.reservoir_no, r2.reservoir_no AS extra_id,
+       s.p AS formation_no, 1 + s.p % 24 AS next_id
 FROM seed_object s
 JOIN calc_object o ON o.field_id = s.field_id AND o.name = s.object_name
 JOIN reservoir r ON r.field_id = s.field_id AND r.name = s.reservoir_name
-LEFT JOIN reservoir r2 ON r2.field_id = s.field_id AND r2.name = s.reservoir_name || '-доп'
-JOIN seed_formation pa ON pa.p = s.p
-JOIN seed_formation pb ON pb.p = 1 + s.p % 24
-JOIN formation a ON a.name = pa.formation_name
-JOIN formation b ON b.name = pb.formation_name;
+LEFT JOIN reservoir r2 ON r2.field_id = s.field_id AND r2.name = s.reservoir_name || '-доп';
 ALTER TABLE seed_map ADD PRIMARY KEY (tag);
 
 CREATE TEMP TABLE seed_composition ON COMMIT DROP AS
-SELECT m.calc_object_id, v.rid AS reservoir_id, v.pid AS formation_id,
+SELECT m.field_id, m.calc_object_no, v.rid AS reservoir_no, v.pid AS formation_no,
        v.start_date AS valid_from, v.end_date AS valid_to
 FROM seed_map m
 CROSS JOIN LATERAL (VALUES
-    (m.reservoir_id, m.formation_id, DATE '2018-01-01',
+    (m.reservoir_no, m.formation_no, DATE '2018-01-01',
      CASE WHEN m.history = 'replace' THEN DATE '2023-01-01' END, true),
-    (m.reservoir_id, m.next_id, DATE '2018-01-01', DATE '2023-01-01', m.history = 'remove'),
-    (m.reservoir_id, m.next_id, DATE '2023-01-01', NULL::date, m.history IN ('add', 'replace')),
+    (m.reservoir_no, m.next_id, DATE '2018-01-01', DATE '2023-01-01', m.history = 'remove'),
+    (m.reservoir_no, m.next_id, DATE '2023-01-01', NULL::date, m.history IN ('add', 'replace')),
     (m.extra_id, m.next_id, DATE '2018-01-01', NULL::date, m.history = 'group')
 ) v(rid, pid, start_date, end_date, enabled)
 WHERE v.enabled;
 
-INSERT INTO calc_object_reservoir (calc_object_id, reservoir_id, formation_id, valid_from, valid_to)
-SELECT calc_object_id, reservoir_id, formation_id, valid_from, valid_to
+-- Только пласты, реально участвующие в истории данного месторождения.
+INSERT INTO formation (field_id, formation_no, name)
+SELECT DISTINCT c.field_id, c.formation_no, p.formation_name
+FROM seed_composition c JOIN seed_formation p ON p.p = c.formation_no
+ON CONFLICT (field_id, formation_no) DO NOTHING;
+
+INSERT INTO calc_object_composition (field_id, calc_object_no, reservoir_no, formation_no, valid_from, valid_to)
+SELECT field_id, calc_object_no, reservoir_no, formation_no, valid_from, valid_to
 FROM seed_composition
-ON CONFLICT (calc_object_id, reservoir_id, formation_id, valid_from) DO NOTHING;
+ON CONFLICT (field_id, calc_object_no, reservoir_no, formation_no, valid_from) DO NOTHING;
 
 -- Если существующий состав редактировали вручную, не подменяем его учебным.
 DO $$
 BEGIN
     IF EXISTS (
-        SELECT c.calc_object_id, c.reservoir_id, c.formation_id, c.valid_from, c.valid_to
-        FROM calc_object_reservoir c JOIN seed_map m USING (calc_object_id)
+        SELECT c.field_id, c.calc_object_no, c.reservoir_no, c.formation_no, c.valid_from, c.valid_to
+        FROM calc_object_composition c JOIN seed_map m USING (field_id, calc_object_no)
         EXCEPT
-        SELECT calc_object_id, reservoir_id, formation_id, valid_from, valid_to
+        SELECT field_id, calc_object_no, reservoir_no, formation_no, valid_from, valid_to
         FROM seed_composition
     ) THEN
         RAISE EXCEPTION 'Существующий состав отличается от учебного набора. Загрузка отменена';
@@ -184,7 +183,7 @@ WITH years AS (
            other_share * (0.93 + 0.14 * pg_temp.draw6('mix/' || year_key)) AS share
     FROM years t
 ), estimates AS (
-    SELECT s.calc_object_id, s.as_of_date, v.code, k.category,
+    SELECT s.field_id, s.calc_object_no, s.as_of_date, v.code, k.category,
            round(s.amount * v.ratio * k.weight, 3) AS geological, v.recovery
     FROM revisions s
     -- Для нефтяного объекта возможен попутный газ, для газового — конденсат.
@@ -200,41 +199,36 @@ WITH years AS (
     ) k(category, weight)
     WHERE v.enabled AND k.weight > 0
 )
-SELECT e.calc_object_id, r.resource_type_id, c.category_id, e.as_of_date,
+SELECT e.field_id, e.calc_object_no, r.resource_type_id, c.category_id, e.as_of_date,
        e.geological, round(e.geological * e.recovery, 3) AS recoverable
 FROM estimates e
 JOIN resource_type r ON r.code = e.code
 JOIN reserve_category c ON c.code = e.category;
 
 -- Загрузка по бизнес-ключу без перезаписи существующих оценок.
-INSERT INTO reserve_line (calc_object_id, resource_type_id, category_id, as_of_date,
+INSERT INTO reserve_line (field_id, calc_object_no, resource_type_id, category_id, as_of_date,
                           geological, recoverable)
-SELECT s.calc_object_id, s.resource_type_id, s.category_id, s.as_of_date,
+SELECT s.field_id, s.calc_object_no, s.resource_type_id, s.category_id, s.as_of_date,
        s.geological, s.recoverable
 FROM seed_line s
 WHERE NOT EXISTS (
     SELECT 1 FROM reserve_line l
-    WHERE (l.calc_object_id, l.resource_type_id, l.category_id, l.as_of_date) =
-          (s.calc_object_id, s.resource_type_id, s.category_id, s.as_of_date)
+    WHERE (l.field_id, l.calc_object_no, l.resource_type_id, l.category_id, l.as_of_date) =
+          (s.field_id, s.calc_object_no, s.resource_type_id, s.category_id, s.as_of_date)
 )
-ORDER BY s.as_of_date, s.calc_object_id, s.resource_type_id, s.category_id;
+ORDER BY s.as_of_date, s.field_id, s.calc_object_no, s.resource_type_id, s.category_id;
 
 DO $$
 BEGIN
     IF EXISTS (
-        SELECT 1 FROM calc_object_reservoir c
-        JOIN calc_object o USING (calc_object_id)
-        JOIN reservoir r USING (reservoir_id)
-        WHERE o.field_id <> r.field_id
-    ) OR EXISTS (
         SELECT 1 FROM reserve_line l
         WHERE NOT EXISTS (
-            SELECT 1 FROM calc_object_reservoir c
-            WHERE c.calc_object_id = l.calc_object_id
+            SELECT 1 FROM calc_object_composition c
+            WHERE c.field_id = l.field_id AND c.calc_object_no = l.calc_object_no
               AND c.valid_from <= l.as_of_date AND (c.valid_to IS NULL OR c.valid_to > l.as_of_date)
         )
     ) THEN
-        RAISE EXCEPTION 'Ошибочная привязка залежи или отсутствие состава на дату оценки';
+        RAISE EXCEPTION 'Отсутствие состава на дату оценки';
     END IF;
 
     IF (SELECT count(*) FROM seed_line) < 1000 THEN
@@ -242,7 +236,7 @@ BEGIN
     END IF;
     IF EXISTS (
         SELECT 1 FROM seed_line s JOIN reserve_line l
-            USING (calc_object_id, resource_type_id, category_id, as_of_date)
+            USING (field_id, calc_object_no, resource_type_id, category_id, as_of_date)
         WHERE (s.geological, s.recoverable) IS DISTINCT FROM (l.geological, l.recoverable)
     ) THEN
         RAISE EXCEPTION 'Существующие оценки отличаются от учебного набора. Загрузка отменена';

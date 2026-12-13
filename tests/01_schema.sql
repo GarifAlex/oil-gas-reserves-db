@@ -12,38 +12,49 @@ BEGIN
     SELECT category_id INTO STRICT cat FROM reserve_category WHERE code = 'C1';
 
     INSERT INTO field OVERRIDING SYSTEM VALUE VALUES (-1, 'Поле 1'), (-2, 'Поле 2');
-    INSERT INTO formation OVERRIDING SYSTEM VALUE VALUES (-1, 'П1'), (-2, 'П2');
+    INSERT INTO formation OVERRIDING SYSTEM VALUE VALUES (-1, -1, 'П1'), (-2, -2, 'П2');
     INSERT INTO reservoir OVERRIDING SYSTEM VALUE VALUES (-1, -1, 'З1'), (-2, -2, 'З2');
     INSERT INTO calc_object OVERRIDING SYSTEM VALUE VALUES (-1, -1, 'О1'), (-2, -1, 'О2');
-    INSERT INTO calc_object_reservoir VALUES
-        (-1, -1, -1, '2023-01-01', '2024-01-01'),
-        (-1, -1, -1, '2024-01-01', '2025-01-01');
+    INSERT INTO calc_object_composition VALUES
+        (-1, -1, -1, -1, '2023-01-01', '2024-01-01'),
+        (-1, -1, -1, -1, '2024-01-01', '2025-01-01');
     INSERT INTO reserve_line OVERRIDING SYSTEM VALUE
-    VALUES (-1, -1, oil, cat, '2024-01-01', 400, 120);
+    VALUES (-1, -1, -1, oil, cat, '2024-01-01', 400, 120);
 
+    -- На втором месторождении есть объект с тем же номером. Чужие пласт и залежь запрещены.
+    BEGIN
+        INSERT INTO calc_object_composition VALUES (-1, -1, -1, -2, '2026-01-01', NULL);
+        RAISE EXCEPTION 'Принят пласт другого месторождения';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO calc_object_composition VALUES (-1, -1, -2, -1, '2026-01-01', NULL);
+        RAISE EXCEPTION 'Принята залежь другого месторождения';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
     BEGIN
         INSERT INTO field OVERRIDING SYSTEM VALUE VALUES (-3, '  ');
         RAISE EXCEPTION 'Принято пустое название';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        INSERT INTO calc_object_reservoir VALUES (-1, -1, -3, '2024-01-01', NULL);
+        INSERT INTO calc_object_composition VALUES (-1, -1, -1, -3, '2024-01-01', NULL);
         RAISE EXCEPTION 'Принят отсутствующий пласт';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
     END;
     BEGIN
-        INSERT INTO calc_object_reservoir VALUES (-1, -1, -2, '2024-01-01', '2024-01-01');
+        INSERT INTO calc_object_composition VALUES (-1, -1, -1, -1, '2024-01-01', '2024-01-01');
         RAISE EXCEPTION 'Принят пустой период';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        INSERT INTO calc_object_reservoir VALUES (-1, -1, -1, '2024-06-01', NULL);
+        INSERT INTO calc_object_composition VALUES (-1, -1, -1, -1, '2024-06-01', NULL);
         RAISE EXCEPTION 'Принято пересечение периодов';
     EXCEPTION WHEN exclusion_violation THEN NULL;
     END;
     BEGIN
         INSERT INTO reserve_line OVERRIDING SYSTEM VALUE
-        VALUES (-2, -1, oil, cat, '2024-01-01', 500, 140);
+        VALUES (-2, -1, -1, oil, cat, '2024-01-01', 500, 140);
         RAISE EXCEPTION 'Принят повтор оценки';
     EXCEPTION WHEN unique_violation THEN NULL;
     END;
@@ -78,7 +89,7 @@ BEGIN
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        DELETE FROM calc_object WHERE calc_object_id = -1;
+        DELETE FROM calc_object WHERE calc_object_no = -1;
         RAISE EXCEPTION 'Удалён объект с зависимыми записями';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
     END;

@@ -1,33 +1,148 @@
-PostgreSQL 19.0, oil_gas_reserves. Execution Time (мс), прогрев исключён.
-Серия   A до    B до    C до    A после B после C после
-1       0.029   0.253   0.522   0.012   0.023   0.385
-2       0.023   0.218   0.449   0.011   0.019   0.322
-3       0.018   0.182   0.381   0.007   0.014   0.273
-4       0.015   0.153   0.324   0.006   0.011   0.232
-5       0.016   0.153   0.316   0.007   0.012   0.221
-6       0.013   0.135   0.285   0.006   0.011   0.212
-7       0.017   0.157   0.466   0.007   0.013   0.279
-
-Полный вывод первой серии после прогрева
-
+PostgreSQL 19.0. Первая серия — прогрев, следующие семь — измерения.
+BEGIN
+SET
+SAVEPOINT
+DROP INDEX
 До создания индексов (A, B, C)
-Seq Scan on calc_object o  (cost=2.00..12.26 rows=6 width=16) (actual time=0.024..0.025 rows=5.00 loops=1)
-  Filter: (field_id = (InitPlan expr_1).col1)
-  Rows Removed by Filter: 496
-  Buffers: shared hit=5
-  InitPlan expr_1
-    ->  Seq Scan on field f  (cost=0.00..2.00 rows=1 width=4) (actual time=0.005..0.005 rows=1.00 loops=1)
-          Filter: (name = 'УЧ-080 Средне-Степное'::text)
-          Rows Removed by Filter: 79
-          Buffers: shared hit=1
+ANALYZE
+QUERY PLAN
+Seq Scan on calc_object  (cost=0.00..10.26 rows=1 width=20) (actual time=0.007..0.027 rows=1.00 loops=1)
+  Filter: (name = 'ПО-001-03'::text)
+  Rows Removed by Filter: 500
+  Buffers: shared hit=4
 Planning:
-  Buffers: shared hit=20
-Planning Time: 0.040 ms
-Execution Time: 0.029 ms
-Seq Scan on reserve_line l  (cost=2.10..181.83 rows=95 width=11) (actual time=0.198..0.247 rows=52.00 loops=1)
+  Buffers: shared hit=22
+Planning Time: 0.081 ms
+Execution Time: 0.059 ms
+(8 rows)
+QUERY PLAN
+Seq Scan on reserve_line l  (cost=2.10..182.83 rows=95 width=15) (actual time=0.204..0.254 rows=52.00 loops=1)
   Filter: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
   Rows Removed by Filter: 6904
-  Buffers: shared hit=60
+  Buffers: shared hit=61
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.002..0.002 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.002..0.002 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=56
+Planning Time: 0.083 ms
+Execution Time: 0.265 ms
+(18 rows)
+QUERY PLAN
+HashAggregate  (cost=175.90..178.90 rows=240 width=40) (actual time=0.534..0.555 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=63
+  ->  Hash Join  (cost=16.52..168.02 rows=1050 width=15) (actual time=0.125..0.403 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=63
+        ->  Seq Scan on reserve_line l  (cost=0.00..145.95 rows=1050 width=19) (actual time=0.060..0.219 rows=1050.00 loops=1)
+              Filter: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Filter: 5906
+              Buffers: shared hit=59
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.056..0.056 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.003..0.029 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=35
+Planning Time: 0.179 ms
+Execution Time: 0.593 ms
+(20 rows)
+ROLLBACK
+После создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Index Scan using calc_object_name_idx on calc_object  (cost=0.27..8.29 rows=1 width=20) (actual time=0.008..0.008 rows=1.00 loops=1)
+  Index Cond: (name = 'ПО-001-03'::text)
+  Index Searches: 1
+  Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=15
+Planning Time: 0.030 ms
+Execution Time: 0.016 ms
+(8 rows)
+QUERY PLAN
+Bitmap Heap Scan on reserve_line l  (cost=7.59..70.56 rows=95 width=15) (actual time=0.021..0.027 rows=52.00 loops=1)
+  Recheck Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Heap Blocks: exact=9
+  Buffers: shared hit=13
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.003..0.003 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.017..0.017 rows=52.00 loops=1)
+        Index Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+        Index Searches: 1
+        Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=35
+Planning Time: 0.065 ms
+Execution Time: 0.035 ms
+(22 rows)
+QUERY PLAN
+HashAggregate  (cost=115.70..118.70 rows=240 width=40) (actual time=0.377..0.394 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=30
+  ->  Hash Join  (cost=28.79..107.83 rows=1050 width=15) (actual time=0.098..0.267 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=30
+        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.75 rows=1050 width=19) (actual time=0.043..0.105 rows=1050.00 loops=1)
+              Recheck Cond: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Index Recheck: 381
+              Heap Blocks: lossy=12
+              Buffers: shared hit=26
+              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1159 width=0) (actual time=0.031..0.031 rows=120.00 loops=1)
+                    Index Cond: (as_of_date = '2022-12-31'::date)
+                    Index Searches: 1
+                    Buffers: shared hit=14
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.052..0.052 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.003..0.028 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=11
+Planning Time: 0.110 ms
+Execution Time: 0.418 ms
+(25 rows)
+ROLLBACK
+BEGIN
+SET
+SAVEPOINT
+DROP INDEX
+До создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Seq Scan on calc_object  (cost=0.00..10.26 rows=1 width=20) (actual time=0.003..0.017 rows=1.00 loops=1)
+  Filter: (name = 'ПО-001-03'::text)
+  Rows Removed by Filter: 500
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=12
+Planning Time: 0.013 ms
+Execution Time: 0.019 ms
+(8 rows)
+QUERY PLAN
+Seq Scan on reserve_line l  (cost=2.10..182.83 rows=95 width=15) (actual time=0.160..0.200 rows=52.00 loops=1)
+  Filter: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Rows Removed by Filter: 6904
+  Buffers: shared hit=61
   InitPlan expr_1
     ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.002 rows=1.00 loops=1)
           Filter: (code = 'OIL'::text)
@@ -39,49 +154,52 @@ Seq Scan on reserve_line l  (cost=2.10..181.83 rows=95 width=11) (actual time=0.
           Rows Removed by Filter: 4
           Buffers: shared hit=1
 Planning:
-  Buffers: shared hit=30
-Planning Time: 0.050 ms
-Execution Time: 0.253 ms
-HashAggregate  (cost=170.88..173.88 rows=240 width=40) (actual time=0.487..0.506 rows=148.00 loops=1)
+  Buffers: shared hit=33
+Planning Time: 0.046 ms
+Execution Time: 0.205 ms
+(18 rows)
+QUERY PLAN
+HashAggregate  (cost=175.90..178.90 rows=240 width=40) (actual time=0.408..0.422 rows=148.00 loops=1)
   Group Key: o.field_id, l.resource_type_id
   Batches: 1  Memory Usage: 104kB
-  Buffers: shared hit=62
-  ->  Hash Join  (cost=15.27..163.00 rows=1050 width=15) (actual time=0.112..0.366 rows=1050.00 loops=1)
-        Hash Cond: (l.calc_object_id = o.calc_object_id)
-        Buffers: shared hit=62
-        ->  Seq Scan on reserve_line l  (cost=0.00..144.95 rows=1050 width=15) (actual time=0.055..0.212 rows=1050.00 loops=1)
+  Buffers: shared hit=63
+  ->  Hash Join  (cost=16.52..168.02 rows=1050 width=15) (actual time=0.091..0.312 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=63
+        ->  Seq Scan on reserve_line l  (cost=0.00..145.95 rows=1050 width=19) (actual time=0.045..0.171 rows=1050.00 loops=1)
               Filter: (as_of_date = '2022-12-31'::date)
               Rows Removed by Filter: 5906
-              Buffers: shared hit=58
-        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.054..0.054 rows=501.00 loops=1)
+              Buffers: shared hit=59
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.043..0.043 rows=501.00 loops=1)
               Buckets: 1024  Batches: 1  Memory Usage: 28kB
               Buffers: shared hit=4
-              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.005..0.028 rows=501.00 loops=1)
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.002..0.022 rows=501.00 loops=1)
                     Buffers: shared hit=4
 Planning:
-  Buffers: shared hit=20
-Planning Time: 0.084 ms
-Execution Time: 0.522 ms
+  Buffers: shared hit=8
+Planning Time: 0.069 ms
+Execution Time: 0.434 ms
+(20 rows)
+ROLLBACK
 После создания индексов (A, B, C)
-Index Scan using calc_object_field_idx on calc_object o  (cost=2.15..10.25 rows=6 width=16) (actual time=0.007..0.008 rows=5.00 loops=1)
-  Index Cond: (field_id = (InitPlan expr_1).col1)
+ANALYZE
+QUERY PLAN
+Index Scan using calc_object_name_idx on calc_object  (cost=0.27..8.29 rows=1 width=20) (actual time=0.003..0.003 rows=1.00 loops=1)
+  Index Cond: (name = 'ПО-001-03'::text)
   Index Searches: 1
   Buffers: shared hit=3
-  InitPlan expr_1
-    ->  Seq Scan on field f  (cost=0.00..2.00 rows=1 width=4) (actual time=0.005..0.005 rows=1.00 loops=1)
-          Filter: (name = 'УЧ-080 Средне-Степное'::text)
-          Rows Removed by Filter: 79
-          Buffers: shared hit=1
 Planning:
-  Buffers: shared hit=20
-Planning Time: 0.029 ms
-Execution Time: 0.012 ms
-Bitmap Heap Scan on reserve_line l  (cost=7.59..69.26 rows=95 width=11) (actual time=0.011..0.016 rows=52.00 loops=1)
+  Buffers: shared hit=15
+Planning Time: 0.023 ms
+Execution Time: 0.006 ms
+(8 rows)
+QUERY PLAN
+Bitmap Heap Scan on reserve_line l  (cost=7.59..70.56 rows=95 width=15) (actual time=0.014..0.019 rows=52.00 loops=1)
   Recheck Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
   Heap Blocks: exact=9
   Buffers: shared hit=13
   InitPlan expr_1
-    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.002..0.002 rows=1.00 loops=1)
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.005..0.005 rows=1.00 loops=1)
           Filter: (code = 'OIL'::text)
           Rows Removed by Filter: 2
           Buffers: shared hit=1
@@ -90,36 +208,778 @@ Bitmap Heap Scan on reserve_line l  (cost=7.59..69.26 rows=95 width=11) (actual 
           Filter: (code = 'B1'::text)
           Rows Removed by Filter: 4
           Buffers: shared hit=1
-  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.007..0.007 rows=52.00 loops=1)
+  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.010..0.010 rows=52.00 loops=1)
         Index Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
         Index Searches: 1
         Buffers: shared hit=4
 Planning:
   Buffers: shared hit=35
-Planning Time: 0.056 ms
-Execution Time: 0.023 ms
-HashAggregate  (cost=111.18..114.18 rows=240 width=40) (actual time=0.352..0.369 rows=148.00 loops=1)
+Planning Time: 0.044 ms
+Execution Time: 0.024 ms
+(22 rows)
+QUERY PLAN
+HashAggregate  (cost=115.70..118.70 rows=240 width=40) (actual time=0.295..0.308 rows=148.00 loops=1)
   Group Key: o.field_id, l.resource_type_id
   Batches: 1  Memory Usage: 104kB
   Buffers: shared hit=18
-  ->  Hash Join  (cost=27.54..103.30 rows=1050 width=15) (actual time=0.071..0.234 rows=1050.00 loops=1)
-        Hash Cond: (l.calc_object_id = o.calc_object_id)
+  ->  Hash Join  (cost=28.79..107.83 rows=1050 width=15) (actual time=0.062..0.203 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
         Buffers: shared hit=18
-        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.25 rows=1050 width=15) (actual time=0.018..0.081 rows=1050.00 loops=1)
+        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.75 rows=1050 width=19) (actual time=0.014..0.064 rows=1050.00 loops=1)
               Recheck Cond: (as_of_date = '2022-12-31'::date)
-              Rows Removed by Index Recheck: 390
+              Rows Removed by Index Recheck: 381
               Heap Blocks: lossy=12
               Buffers: shared hit=14
-              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1199 width=0) (actual time=0.006..0.006 rows=120.00 loops=1)
+              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1159 width=0) (actual time=0.004..0.005 rows=120.00 loops=1)
                     Index Cond: (as_of_date = '2022-12-31'::date)
                     Index Searches: 1
                     Buffers: shared hit=2
-        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.052..0.052 rows=501.00 loops=1)
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.045..0.046 rows=501.00 loops=1)
               Buckets: 1024  Batches: 1  Memory Usage: 28kB
               Buffers: shared hit=4
-              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.003..0.027 rows=501.00 loops=1)
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.005..0.025 rows=501.00 loops=1)
                     Buffers: shared hit=4
 Planning:
-  Buffers: shared hit=21
-Planning Time: 0.082 ms
-Execution Time: 0.385 ms
+  Buffers: shared hit=9
+Planning Time: 0.080 ms
+Execution Time: 0.323 ms
+(25 rows)
+ROLLBACK
+BEGIN
+SET
+SAVEPOINT
+DROP INDEX
+До создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Seq Scan on calc_object  (cost=0.00..10.26 rows=1 width=20) (actual time=0.002..0.014 rows=1.00 loops=1)
+  Filter: (name = 'ПО-001-03'::text)
+  Rows Removed by Filter: 500
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=13
+Planning Time: 0.011 ms
+Execution Time: 0.015 ms
+(8 rows)
+QUERY PLAN
+Seq Scan on reserve_line l  (cost=2.10..182.83 rows=95 width=15) (actual time=0.128..0.161 rows=52.00 loops=1)
+  Filter: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Rows Removed by Filter: 6904
+  Buffers: shared hit=61
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=34
+Planning Time: 0.034 ms
+Execution Time: 0.165 ms
+(18 rows)
+QUERY PLAN
+HashAggregate  (cost=175.90..178.90 rows=240 width=40) (actual time=0.342..0.354 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=63
+  ->  Hash Join  (cost=16.52..168.02 rows=1050 width=15) (actual time=0.075..0.261 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=63
+        ->  Seq Scan on reserve_line l  (cost=0.00..145.95 rows=1050 width=19) (actual time=0.039..0.148 rows=1050.00 loops=1)
+              Filter: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Filter: 5906
+              Buffers: shared hit=59
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.035..0.035 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.018 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.054 ms
+Execution Time: 0.363 ms
+(20 rows)
+ROLLBACK
+После создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Index Scan using calc_object_name_idx on calc_object  (cost=0.27..8.29 rows=1 width=20) (actual time=0.002..0.002 rows=1.00 loops=1)
+  Index Cond: (name = 'ПО-001-03'::text)
+  Index Searches: 1
+  Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=15
+Planning Time: 0.011 ms
+Execution Time: 0.003 ms
+(8 rows)
+QUERY PLAN
+Bitmap Heap Scan on reserve_line l  (cost=7.59..70.56 rows=95 width=15) (actual time=0.007..0.010 rows=52.00 loops=1)
+  Recheck Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Heap Blocks: exact=9
+  Buffers: shared hit=13
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.004..0.004 rows=52.00 loops=1)
+        Index Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+        Index Searches: 1
+        Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=35
+Planning Time: 0.031 ms
+Execution Time: 0.014 ms
+(22 rows)
+QUERY PLAN
+HashAggregate  (cost=115.70..118.70 rows=240 width=40) (actual time=0.241..0.251 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=18
+  ->  Hash Join  (cost=28.79..107.83 rows=1050 width=15) (actual time=0.047..0.162 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=18
+        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.75 rows=1050 width=19) (actual time=0.012..0.053 rows=1050.00 loops=1)
+              Recheck Cond: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Index Recheck: 381
+              Heap Blocks: lossy=12
+              Buffers: shared hit=14
+              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1159 width=0) (actual time=0.004..0.004 rows=120.00 loops=1)
+                    Index Cond: (as_of_date = '2022-12-31'::date)
+                    Index Searches: 1
+                    Buffers: shared hit=2
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.034..0.035 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.002..0.019 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.053 ms
+Execution Time: 0.261 ms
+(25 rows)
+ROLLBACK
+BEGIN
+SET
+SAVEPOINT
+DROP INDEX
+До создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Seq Scan on calc_object  (cost=0.00..10.26 rows=1 width=20) (actual time=0.002..0.013 rows=1.00 loops=1)
+  Filter: (name = 'ПО-001-03'::text)
+  Rows Removed by Filter: 500
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=13
+Planning Time: 0.010 ms
+Execution Time: 0.014 ms
+(8 rows)
+QUERY PLAN
+Seq Scan on reserve_line l  (cost=2.10..182.83 rows=95 width=15) (actual time=0.122..0.154 rows=52.00 loops=1)
+  Filter: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Rows Removed by Filter: 6904
+  Buffers: shared hit=61
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=33
+Planning Time: 0.029 ms
+Execution Time: 0.157 ms
+(18 rows)
+QUERY PLAN
+HashAggregate  (cost=175.90..178.90 rows=240 width=40) (actual time=0.313..0.325 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=63
+  ->  Hash Join  (cost=16.52..168.02 rows=1050 width=15) (actual time=0.070..0.239 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=63
+        ->  Seq Scan on reserve_line l  (cost=0.00..145.95 rows=1050 width=19) (actual time=0.035..0.130 rows=1050.00 loops=1)
+              Filter: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Filter: 5906
+              Buffers: shared hit=59
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.033..0.034 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.017 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.058 ms
+Execution Time: 0.335 ms
+(20 rows)
+ROLLBACK
+После создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Index Scan using calc_object_name_idx on calc_object  (cost=0.27..8.29 rows=1 width=20) (actual time=0.001..0.002 rows=1.00 loops=1)
+  Index Cond: (name = 'ПО-001-03'::text)
+  Index Searches: 1
+  Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=15
+Planning Time: 0.011 ms
+Execution Time: 0.003 ms
+(8 rows)
+QUERY PLAN
+Bitmap Heap Scan on reserve_line l  (cost=7.59..70.56 rows=95 width=15) (actual time=0.006..0.009 rows=52.00 loops=1)
+  Recheck Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Heap Blocks: exact=9
+  Buffers: shared hit=13
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.004..0.004 rows=52.00 loops=1)
+        Index Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+        Index Searches: 1
+        Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=35
+Planning Time: 0.032 ms
+Execution Time: 0.013 ms
+(22 rows)
+QUERY PLAN
+HashAggregate  (cost=115.70..118.70 rows=240 width=40) (actual time=0.209..0.219 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=18
+  ->  Hash Join  (cost=28.79..107.83 rows=1050 width=15) (actual time=0.041..0.143 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=18
+        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.75 rows=1050 width=19) (actual time=0.010..0.047 rows=1050.00 loops=1)
+              Recheck Cond: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Index Recheck: 381
+              Heap Blocks: lossy=12
+              Buffers: shared hit=14
+              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1159 width=0) (actual time=0.003..0.003 rows=120.00 loops=1)
+                    Index Cond: (as_of_date = '2022-12-31'::date)
+                    Index Searches: 1
+                    Buffers: shared hit=2
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.029..0.030 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.002..0.015 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.052 ms
+Execution Time: 0.228 ms
+(25 rows)
+ROLLBACK
+BEGIN
+SET
+SAVEPOINT
+DROP INDEX
+До создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Seq Scan on calc_object  (cost=0.00..10.26 rows=1 width=20) (actual time=0.002..0.012 rows=1.00 loops=1)
+  Filter: (name = 'ПО-001-03'::text)
+  Rows Removed by Filter: 500
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=12
+Planning Time: 0.009 ms
+Execution Time: 0.013 ms
+(8 rows)
+QUERY PLAN
+Seq Scan on reserve_line l  (cost=2.10..182.83 rows=95 width=15) (actual time=0.121..0.150 rows=52.00 loops=1)
+  Filter: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Rows Removed by Filter: 6904
+  Buffers: shared hit=61
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=33
+Planning Time: 0.028 ms
+Execution Time: 0.153 ms
+(18 rows)
+QUERY PLAN
+HashAggregate  (cost=175.90..178.90 rows=240 width=40) (actual time=0.279..0.289 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=63
+  ->  Hash Join  (cost=16.52..168.02 rows=1050 width=15) (actual time=0.062..0.213 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=63
+        ->  Seq Scan on reserve_line l  (cost=0.00..145.95 rows=1050 width=19) (actual time=0.031..0.116 rows=1050.00 loops=1)
+              Filter: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Filter: 5906
+              Buffers: shared hit=59
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.030..0.030 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.015 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.048 ms
+Execution Time: 0.297 ms
+(20 rows)
+ROLLBACK
+После создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Index Scan using calc_object_name_idx on calc_object  (cost=0.27..8.29 rows=1 width=20) (actual time=0.002..0.002 rows=1.00 loops=1)
+  Index Cond: (name = 'ПО-001-03'::text)
+  Index Searches: 1
+  Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=15
+Planning Time: 0.009 ms
+Execution Time: 0.003 ms
+(8 rows)
+QUERY PLAN
+Bitmap Heap Scan on reserve_line l  (cost=7.59..70.56 rows=95 width=15) (actual time=0.005..0.009 rows=52.00 loops=1)
+  Recheck Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Heap Blocks: exact=9
+  Buffers: shared hit=13
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.004..0.004 rows=52.00 loops=1)
+        Index Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+        Index Searches: 1
+        Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=35
+Planning Time: 0.027 ms
+Execution Time: 0.012 ms
+(22 rows)
+QUERY PLAN
+HashAggregate  (cost=115.70..118.70 rows=240 width=40) (actual time=0.224..0.234 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=18
+  ->  Hash Join  (cost=28.79..107.83 rows=1050 width=15) (actual time=0.049..0.154 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=18
+        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.75 rows=1050 width=19) (actual time=0.012..0.048 rows=1050.00 loops=1)
+              Recheck Cond: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Index Recheck: 381
+              Heap Blocks: lossy=12
+              Buffers: shared hit=14
+              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1159 width=0) (actual time=0.004..0.004 rows=120.00 loops=1)
+                    Index Cond: (as_of_date = '2022-12-31'::date)
+                    Index Searches: 1
+                    Buffers: shared hit=2
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.036..0.036 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.002..0.018 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.065 ms
+Execution Time: 0.243 ms
+(25 rows)
+ROLLBACK
+BEGIN
+SET
+SAVEPOINT
+DROP INDEX
+До создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Seq Scan on calc_object  (cost=0.00..10.26 rows=1 width=20) (actual time=0.002..0.012 rows=1.00 loops=1)
+  Filter: (name = 'ПО-001-03'::text)
+  Rows Removed by Filter: 500
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=13
+Planning Time: 0.010 ms
+Execution Time: 0.013 ms
+(8 rows)
+QUERY PLAN
+Seq Scan on reserve_line l  (cost=2.10..182.83 rows=95 width=15) (actual time=0.107..0.135 rows=52.00 loops=1)
+  Filter: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Rows Removed by Filter: 6904
+  Buffers: shared hit=61
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=33
+Planning Time: 0.029 ms
+Execution Time: 0.138 ms
+(18 rows)
+QUERY PLAN
+HashAggregate  (cost=175.90..178.90 rows=240 width=40) (actual time=0.282..0.291 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=63
+  ->  Hash Join  (cost=16.52..168.02 rows=1050 width=15) (actual time=0.063..0.214 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=63
+        ->  Seq Scan on reserve_line l  (cost=0.00..145.95 rows=1050 width=19) (actual time=0.032..0.117 rows=1050.00 loops=1)
+              Filter: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Filter: 5906
+              Buffers: shared hit=59
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.030..0.030 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.016 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.043 ms
+Execution Time: 0.299 ms
+(20 rows)
+ROLLBACK
+После создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Index Scan using calc_object_name_idx on calc_object  (cost=0.27..8.29 rows=1 width=20) (actual time=0.002..0.002 rows=1.00 loops=1)
+  Index Cond: (name = 'ПО-001-03'::text)
+  Index Searches: 1
+  Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=15
+Planning Time: 0.009 ms
+Execution Time: 0.003 ms
+(8 rows)
+QUERY PLAN
+Bitmap Heap Scan on reserve_line l  (cost=7.59..70.56 rows=95 width=15) (actual time=0.006..0.009 rows=52.00 loops=1)
+  Recheck Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Heap Blocks: exact=9
+  Buffers: shared hit=13
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.004..0.004 rows=52.00 loops=1)
+        Index Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+        Index Searches: 1
+        Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=36
+Planning Time: 0.028 ms
+Execution Time: 0.012 ms
+(22 rows)
+QUERY PLAN
+HashAggregate  (cost=115.70..118.70 rows=240 width=40) (actual time=0.208..0.217 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=18
+  ->  Hash Join  (cost=28.79..107.83 rows=1050 width=15) (actual time=0.041..0.142 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=18
+        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.75 rows=1050 width=19) (actual time=0.009..0.045 rows=1050.00 loops=1)
+              Recheck Cond: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Index Recheck: 381
+              Heap Blocks: lossy=12
+              Buffers: shared hit=14
+              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1159 width=0) (actual time=0.003..0.003 rows=120.00 loops=1)
+                    Index Cond: (as_of_date = '2022-12-31'::date)
+                    Index Searches: 1
+                    Buffers: shared hit=2
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.030..0.030 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.016 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.044 ms
+Execution Time: 0.225 ms
+(25 rows)
+ROLLBACK
+BEGIN
+SET
+SAVEPOINT
+DROP INDEX
+До создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Seq Scan on calc_object  (cost=0.00..10.26 rows=1 width=20) (actual time=0.001..0.011 rows=1.00 loops=1)
+  Filter: (name = 'ПО-001-03'::text)
+  Rows Removed by Filter: 500
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=13
+Planning Time: 0.008 ms
+Execution Time: 0.012 ms
+(8 rows)
+QUERY PLAN
+Seq Scan on reserve_line l  (cost=2.10..182.83 rows=95 width=15) (actual time=0.108..0.135 rows=52.00 loops=1)
+  Filter: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Rows Removed by Filter: 6904
+  Buffers: shared hit=61
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=33
+Planning Time: 0.028 ms
+Execution Time: 0.138 ms
+(18 rows)
+QUERY PLAN
+HashAggregate  (cost=175.90..178.90 rows=240 width=40) (actual time=0.282..0.292 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=63
+  ->  Hash Join  (cost=16.52..168.02 rows=1050 width=15) (actual time=0.062..0.216 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=63
+        ->  Seq Scan on reserve_line l  (cost=0.00..145.95 rows=1050 width=19) (actual time=0.032..0.119 rows=1050.00 loops=1)
+              Filter: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Filter: 5906
+              Buffers: shared hit=59
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.029..0.029 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.015 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.038 ms
+Execution Time: 0.299 ms
+(20 rows)
+ROLLBACK
+После создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Index Scan using calc_object_name_idx on calc_object  (cost=0.27..8.29 rows=1 width=20) (actual time=0.001..0.001 rows=1.00 loops=1)
+  Index Cond: (name = 'ПО-001-03'::text)
+  Index Searches: 1
+  Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=15
+Planning Time: 0.009 ms
+Execution Time: 0.002 ms
+(8 rows)
+QUERY PLAN
+Bitmap Heap Scan on reserve_line l  (cost=7.59..70.56 rows=95 width=15) (actual time=0.005..0.008 rows=52.00 loops=1)
+  Recheck Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Heap Blocks: exact=9
+  Buffers: shared hit=13
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.003..0.003 rows=52.00 loops=1)
+        Index Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+        Index Searches: 1
+        Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=37
+Planning Time: 0.028 ms
+Execution Time: 0.011 ms
+(22 rows)
+QUERY PLAN
+HashAggregate  (cost=115.70..118.70 rows=240 width=40) (actual time=0.205..0.214 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=18
+  ->  Hash Join  (cost=28.79..107.83 rows=1050 width=15) (actual time=0.040..0.140 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=18
+        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.75 rows=1050 width=19) (actual time=0.009..0.043 rows=1050.00 loops=1)
+              Recheck Cond: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Index Recheck: 381
+              Heap Blocks: lossy=12
+              Buffers: shared hit=14
+              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1159 width=0) (actual time=0.003..0.003 rows=120.00 loops=1)
+                    Index Cond: (as_of_date = '2022-12-31'::date)
+                    Index Searches: 1
+                    Buffers: shared hit=2
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.030..0.030 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.015 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.041 ms
+Execution Time: 0.221 ms
+(25 rows)
+ROLLBACK
+BEGIN
+SET
+SAVEPOINT
+DROP INDEX
+До создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Seq Scan on calc_object  (cost=0.00..10.26 rows=1 width=20) (actual time=0.001..0.011 rows=1.00 loops=1)
+  Filter: (name = 'ПО-001-03'::text)
+  Rows Removed by Filter: 500
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=13
+Planning Time: 0.008 ms
+Execution Time: 0.012 ms
+(8 rows)
+QUERY PLAN
+Seq Scan on reserve_line l  (cost=2.10..182.83 rows=95 width=15) (actual time=0.105..0.133 rows=52.00 loops=1)
+  Filter: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Rows Removed by Filter: 6904
+  Buffers: shared hit=61
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=33
+Planning Time: 0.023 ms
+Execution Time: 0.135 ms
+(18 rows)
+QUERY PLAN
+HashAggregate  (cost=175.90..178.90 rows=240 width=40) (actual time=0.281..0.290 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=63
+  ->  Hash Join  (cost=16.52..168.02 rows=1050 width=15) (actual time=0.062..0.215 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=63
+        ->  Seq Scan on reserve_line l  (cost=0.00..145.95 rows=1050 width=19) (actual time=0.032..0.117 rows=1050.00 loops=1)
+              Filter: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Filter: 5906
+              Buffers: shared hit=59
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.029..0.030 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.015 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.037 ms
+Execution Time: 0.296 ms
+(20 rows)
+ROLLBACK
+После создания индексов (A, B, C)
+ANALYZE
+QUERY PLAN
+Index Scan using calc_object_name_idx on calc_object  (cost=0.27..8.29 rows=1 width=20) (actual time=0.001..0.001 rows=1.00 loops=1)
+  Index Cond: (name = 'ПО-001-03'::text)
+  Index Searches: 1
+  Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=12
+Planning Time: 0.008 ms
+Execution Time: 0.002 ms
+(8 rows)
+QUERY PLAN
+Bitmap Heap Scan on reserve_line l  (cost=7.59..70.56 rows=95 width=15) (actual time=0.004..0.007 rows=52.00 loops=1)
+  Recheck Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+  Heap Blocks: exact=9
+  Buffers: shared hit=13
+  InitPlan expr_1
+    ->  Seq Scan on resource_type  (cost=0.00..1.04 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'OIL'::text)
+          Rows Removed by Filter: 2
+          Buffers: shared hit=1
+  InitPlan expr_2
+    ->  Seq Scan on reserve_category  (cost=0.00..1.06 rows=1 width=4) (actual time=0.001..0.001 rows=1.00 loops=1)
+          Filter: (code = 'B1'::text)
+          Rows Removed by Filter: 4
+          Buffers: shared hit=1
+  ->  Bitmap Index Scan on reserve_line_type_category_date_idx  (cost=0.00..5.47 rows=95 width=0) (actual time=0.003..0.003 rows=52.00 loops=1)
+        Index Cond: ((resource_type_id = (InitPlan expr_1).col1) AND (category_id = (InitPlan expr_2).col1) AND (as_of_date = '2025-12-31'::date))
+        Index Searches: 1
+        Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=35
+Planning Time: 0.026 ms
+Execution Time: 0.010 ms
+(22 rows)
+QUERY PLAN
+HashAggregate  (cost=115.70..118.70 rows=240 width=40) (actual time=0.220..0.230 rows=148.00 loops=1)
+  Group Key: o.field_id, l.resource_type_id
+  Batches: 1  Memory Usage: 104kB
+  Buffers: shared hit=18
+  ->  Hash Join  (cost=28.79..107.83 rows=1050 width=15) (actual time=0.044..0.148 rows=1050.00 loops=1)
+        Hash Cond: ((l.field_id = o.field_id) AND (l.calc_object_no = o.calc_object_no))
+        Buffers: shared hit=18
+        ->  Bitmap Heap Scan on reserve_line l  (cost=12.26..85.75 rows=1050 width=19) (actual time=0.009..0.043 rows=1050.00 loops=1)
+              Recheck Cond: (as_of_date = '2022-12-31'::date)
+              Rows Removed by Index Recheck: 381
+              Heap Blocks: lossy=12
+              Buffers: shared hit=14
+              ->  Bitmap Index Scan on reserve_line_date_brin_idx  (cost=0.00..12.00 rows=1159 width=0) (actual time=0.003..0.003 rows=120.00 loops=1)
+                    Index Cond: (as_of_date = '2022-12-31'::date)
+                    Index Searches: 1
+                    Buffers: shared hit=2
+        ->  Hash  (cost=9.01..9.01 rows=501 width=8) (actual time=0.034..0.034 rows=501.00 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 28kB
+              Buffers: shared hit=4
+              ->  Seq Scan on calc_object o  (cost=0.00..9.01 rows=501 width=8) (actual time=0.001..0.015 rows=501.00 loops=1)
+                    Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.041 ms
+Execution Time: 0.237 ms
+(25 rows)
+ROLLBACK

@@ -9,11 +9,12 @@ SET LOCAL search_path = pg_catalog, normalization, pg_temp;
 -- Для короткого примера на защите оставляем у УЧ-003 ровно четыре позиции.
 -- Для остальных учебных месторождений берём все оценки за две даты.
 CREATE TEMP TABLE selected_lines ON COMMIT DROP AS
-SELECT o.calc_object_id, o.name AS object_name, f.field_id, f.name AS field_name,
+-- Отдельная учебная ведомость использует собственную сквозную нумерацию.
+SELECT dense_rank() OVER (ORDER BY o.field_id, o.calc_object_no)::integer AS calc_object_id, o.name AS object_name, f.field_id, f.name AS field_name,
        r.resource_type_id, r.name AS resource_name, r.unit, k.category_id,
        k.code AS category_code, l.as_of_date, l.geological, l.recoverable
 FROM reserves.reserve_line l
-JOIN reserves.calc_object o USING (calc_object_id)
+JOIN reserves.calc_object o USING (field_id, calc_object_no)
 JOIN reserves.field f USING (field_id)
 JOIN reserves.resource_type r USING (resource_type_id)
 JOIN reserves.reserve_category k USING (category_id)
@@ -39,7 +40,7 @@ $$;
 -- объектом и двумя оценками нефти C1. Их ID лежат за пределами исходного набора.
 WITH bounds AS (
     SELECT (SELECT max(field_id) FROM reserves.field) AS last_field,
-           (SELECT max(calc_object_id) FROM reserves.calc_object) AS last_object
+           (SELECT max(calc_object_id) FROM selected_lines) AS last_object
 ), additional AS (
     SELECT last_object + n AS object_id, last_field + n AS field_id,
            lpad(n::text, 2, '0') AS suffix, make_date(y, 12, 31) AS as_of_date,
