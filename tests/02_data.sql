@@ -11,6 +11,19 @@ BEGIN
     IF total < 1000 THEN
         RAISE EXCEPTION 'Пункт 6 требует минимум 1 000 оценок, найдено %', total;
     END IF;
+    IF EXISTS (
+        SELECT 1 FROM (
+            SELECT l.*, c.code, min(initial_recoverable) OVER (PARTITION BY field_id, calc_object_no, resource_type_id, category_id) AS minimum,
+                   lag(cumulative_production) OVER (
+                PARTITION BY field_id, calc_object_no, resource_type_id, category_id
+                ORDER BY as_of_date
+            ) AS prior_amount
+            FROM reserve_balance l JOIN reserve_category c USING (category_id)
+        ) h WHERE cumulative_production < prior_amount
+           OR cumulative_production <> CASE WHEN code = 'A' THEN round(minimum * 0.05 * (extract(year FROM as_of_date) - 2017), 3) ELSE 0 END
+           OR remaining_geological <> initial_geological - cumulative_production
+           OR remaining_recoverable <> initial_recoverable - cumulative_production
+    ) THEN RAISE EXCEPTION 'Ошибка учебной добычи или вычисления остатков'; END IF;
     IF total <> 6956 OR (SELECT count(*) FROM field) <> 80
        OR (SELECT count(*) FROM formation) <> 497 OR (SELECT count(*) FROM reservoir) <> 551
        OR (SELECT count(*) FROM calc_object) <> 501
@@ -20,8 +33,8 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM reserve_line
-        WHERE geological <= 0 OR recoverable <= 0 OR recoverable > geological
-           OR geological = 'NaN'::numeric OR recoverable = 'NaN'::numeric
+        WHERE initial_geological <= 0 OR initial_recoverable <= 0 OR initial_recoverable > initial_geological
+           OR initial_geological = 'NaN'::numeric OR initial_recoverable = 'NaN'::numeric
     ) OR EXISTS (
         SELECT 1 FROM reserve_line
         GROUP BY field_id, calc_object_no, resource_type_id, category_id, as_of_date HAVING count(*) > 1
@@ -61,7 +74,7 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM reserve_line GROUP BY resource_type_id
-        HAVING avg(geological) <= percentile_disc(0.5) WITHIN GROUP (ORDER BY geological)
+        HAVING avg(initial_geological) <= percentile_disc(0.5) WITHIN GROUP (ORDER BY initial_geological)
     ) OR (SELECT count(DISTINCT n) FROM (
         SELECT count(DISTINCT as_of_date) AS n FROM reserve_line GROUP BY field_id, calc_object_no
     ) series) < 2 THEN
@@ -74,7 +87,7 @@ BEGIN
         JOIN resource_type r USING (resource_type_id)
         JOIN reserve_category k USING (category_id)
         WHERE as_of_date = DATE '2025-12-31' AND r.code = 'OIL' AND k.code = 'C1'
-        GROUP BY o.field_id HAVING min(recoverable) < max(recoverable)
+        GROUP BY o.field_id HAVING min(initial_recoverable) < max(initial_recoverable)
     ) THEN
         RAISE EXCEPTION 'Нет объектов для содержательного сравнения со средним';
     END IF;
@@ -102,8 +115,8 @@ END;
 $$;
 
 SELECT r.code, r.unit, count(*) AS estimates,
-       percentile_disc(0.5) WITHIN GROUP (ORDER BY l.geological) AS median_geological,
-       round(avg(l.geological), 3) AS mean_geological
+       percentile_disc(0.5) WITHIN GROUP (ORDER BY l.initial_geological) AS median_geological,
+       round(avg(l.initial_geological), 3) AS mean_geological
 FROM reserve_line l JOIN resource_type r USING (resource_type_id)
 GROUP BY r.code, r.unit ORDER BY r.code;
 

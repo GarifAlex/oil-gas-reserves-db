@@ -1,4 +1,4 @@
--- Пункт 6. Условные данные для анализа первоначальных запасов.
+-- Пункт 6. Условные данные для анализа запасов и накопленной добычи.
 -- Порядок запуска: ddl/01_schema.sql, data/01_reference.sql, затем этот файл.
 BEGIN;
 SET LOCAL search_path = pg_catalog, reserves, pg_temp;
@@ -163,7 +163,7 @@ $$;
 
 -- Не у всех объектов есть оценка каждый год. За 2025 год представлены все.
 -- Для смены состава нужны даты по обе стороны границы 01.01.2023.
-CREATE TEMP TABLE seed_line ON COMMIT DROP AS
+CREATE TEMP TABLE seed_initial ON COMMIT DROP AS
 WITH years AS (
     SELECT m.*, y, make_date(y, 12, 31) AS as_of_date,
            m.tag || '/' || y AS year_key
@@ -184,7 +184,7 @@ WITH years AS (
     FROM years t
 ), estimates AS (
     SELECT s.field_id, s.calc_object_no, s.as_of_date, v.code, k.category,
-           round(s.amount * v.ratio * k.weight, 3) AS geological, v.recovery
+           round(s.amount * v.ratio * k.weight, 3) AS initial_geological, v.recovery
     FROM revisions s
     -- Для нефтяного объекта возможен попутный газ, для газового — конденсат.
     CROSS JOIN LATERAL (VALUES
@@ -200,16 +200,27 @@ WITH years AS (
     WHERE v.enabled AND k.weight > 0
 )
 SELECT e.field_id, e.calc_object_no, r.resource_type_id, c.category_id, e.as_of_date,
-       e.geological, round(e.geological * e.recovery, 3) AS recoverable
+       e.initial_geological, round(e.initial_geological * e.recovery, 3) AS initial_recoverable
 FROM estimates e
 JOIN resource_type r ON r.code = e.code
 JOIN reserve_category c ON c.code = e.category;
 
+-- Условный сценарий 2018–2025. Для A берём 5% минимального НИЗ ряда
+-- за каждый год с 2018-го. Для прочих категорий добыча в примере равна нулю.
+CREATE TEMP TABLE seed_line ON COMMIT DROP AS
+SELECT s.*,
+       CASE WHEN c.code = 'A' THEN round(
+           min(s.initial_recoverable) OVER (
+               PARTITION BY s.field_id, s.calc_object_no, s.resource_type_id, s.category_id
+           ) * 0.05 * (extract(year FROM s.as_of_date) - 2017), 3)
+           ELSE 0 END AS cumulative_production
+FROM seed_initial s JOIN reserve_category c USING (category_id);
+
 -- Загрузка по бизнес-ключу без перезаписи существующих оценок.
 INSERT INTO reserve_line (field_id, calc_object_no, resource_type_id, category_id, as_of_date,
-                          geological, recoverable)
+                          initial_geological, initial_recoverable, cumulative_production)
 SELECT s.field_id, s.calc_object_no, s.resource_type_id, s.category_id, s.as_of_date,
-       s.geological, s.recoverable
+       s.initial_geological, s.initial_recoverable, s.cumulative_production
 FROM seed_line s
 WHERE NOT EXISTS (
     SELECT 1 FROM reserve_line l
@@ -237,7 +248,7 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM seed_line s JOIN reserve_line l
             USING (field_id, calc_object_no, resource_type_id, category_id, as_of_date)
-        WHERE (s.geological, s.recoverable) IS DISTINCT FROM (l.geological, l.recoverable)
+        WHERE (s.initial_geological, s.initial_recoverable, s.cumulative_production) IS DISTINCT FROM (l.initial_geological, l.initial_recoverable, l.cumulative_production)
     ) THEN
         RAISE EXCEPTION 'Существующие оценки отличаются от учебного набора. Загрузка отменена';
     END IF;

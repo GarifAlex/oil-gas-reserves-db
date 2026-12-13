@@ -15,27 +15,34 @@ BEGIN
     IF (SELECT count(*) FROM q_04_field_totals) <> 157 OR EXISTS (
         SELECT resource_code, sum(total_recoverable) FROM q_04_field_totals GROUP BY resource_code
         EXCEPT
-        SELECT r.code, sum(l.recoverable)
+        SELECT r.code, sum(l.initial_recoverable)
         FROM reserves.reserve_line l JOIN reserves.resource_type r USING (resource_type_id)
         WHERE l.as_of_date = DATE '2025-12-31' GROUP BY r.code
     ) THEN
         RAISE EXCEPTION 'Итоги по сырью расходятся с исходными оценками';
     END IF;
 
+    IF EXISTS (
+        SELECT 1 FROM q_04_field_totals
+        WHERE total_remaining_recoverable <> total_recoverable - total_production
+    ) OR NOT EXISTS (SELECT 1 FROM q_04_field_totals WHERE total_production > 0) THEN
+        RAISE EXCEPTION 'Итог по остаточным запасам расходится с балансом';
+    END IF;
+
     -- Независимый расчёт среднего оконной функцией.
     IF (SELECT count(*) FROM q_05_above_average) <> 63 OR EXISTS (
         WITH oil AS (
-            SELECT o.field_id, o.calc_object_no, l.recoverable,
-                   avg(l.recoverable) OVER (PARTITION BY o.field_id) AS mean_value
+            SELECT o.field_id, o.calc_object_no, l.initial_recoverable,
+                   avg(l.initial_recoverable) OVER (PARTITION BY o.field_id) AS mean_value
             FROM reserves.reserve_line l
             JOIN reserves.calc_object o USING (field_id, calc_object_no)
             JOIN reserves.resource_type r USING (resource_type_id)
             JOIN reserves.reserve_category c USING (category_id)
             WHERE l.as_of_date = DATE '2025-12-31' AND r.code = 'OIL' AND c.code = 'C1'
         )
-        SELECT field_id, calc_object_no, recoverable, mean_value FROM oil WHERE recoverable > mean_value
+        SELECT field_id, calc_object_no, initial_recoverable, mean_value FROM oil WHERE initial_recoverable > mean_value
         EXCEPT ALL
-        SELECT field_id, calc_object_no, recoverable, field_average FROM q_05_above_average
+        SELECT field_id, calc_object_no, initial_recoverable, field_average FROM q_05_above_average
     ) THEN
         RAISE EXCEPTION 'Ошибка сравнения со средним по месторождению';
     END IF;

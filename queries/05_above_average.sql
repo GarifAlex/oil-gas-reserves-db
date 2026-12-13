@@ -3,7 +3,7 @@
 -- Коррелированный подзапрос вычисляет среднее по той же выборке, включая сам объект.
 WITH estimates AS (
     SELECT o.field_id, o.calc_object_no, o.name AS object_name, l.as_of_date,
-           r.code AS resource_code, c.code AS category_code, r.unit, l.recoverable
+           r.code AS resource_code, c.code AS category_code, r.unit, l.initial_recoverable
     FROM reserves.reserve_line l
     JOIN reserves.calc_object o USING (field_id, calc_object_no)
     JOIN reserves.resource_type r USING (resource_type_id)
@@ -12,13 +12,13 @@ WITH estimates AS (
       AND r.code = 'OIL' AND c.code = 'C1'
 )
 SELECT e.as_of_date, f.field_id, f.name AS field_name, e.calc_object_no, e.object_name,
-       e.resource_code, e.category_code, e.unit, e.recoverable, a.field_average
+       e.resource_code, e.category_code, e.unit, e.initial_recoverable, a.field_average
 FROM estimates e
 JOIN reserves.field f USING (field_id)
 CROSS JOIN LATERAL (
-    SELECT avg(other.recoverable) AS field_average
+    SELECT avg(other.initial_recoverable) AS field_average
     FROM estimates other
     WHERE other.field_id = e.field_id
 ) a
-WHERE e.recoverable > a.field_average
-ORDER BY f.field_id, e.recoverable DESC, e.calc_object_no;
+WHERE e.initial_recoverable > a.field_average
+ORDER BY f.field_id, e.initial_recoverable DESC, e.calc_object_no;

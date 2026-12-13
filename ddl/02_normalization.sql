@@ -12,7 +12,7 @@ CREATE TEMP TABLE selected_lines ON COMMIT DROP AS
 -- Отдельная учебная ведомость использует собственную сквозную нумерацию.
 SELECT dense_rank() OVER (ORDER BY o.field_id, o.calc_object_no)::integer AS calc_object_id, o.name AS object_name, f.field_id, f.name AS field_name,
        r.resource_type_id, r.name AS resource_name, r.unit, k.category_id,
-       k.code AS category_code, l.as_of_date, l.geological, l.recoverable
+       k.code AS category_code, l.as_of_date, l.initial_geological AS geological, l.initial_recoverable AS recoverable
 FROM reserves.reserve_line l
 JOIN reserves.calc_object o USING (field_id, calc_object_no)
 JOIN reserves.field f USING (field_id)

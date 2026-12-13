@@ -2,7 +2,7 @@
 BEGIN;
 
 CREATE SCHEMA IF NOT EXISTS reserves;
-COMMENT ON SCHEMA reserves IS 'Учёт первоначальных запасов углеводородов по месторождениям.';
+COMMENT ON SCHEMA reserves IS 'Учёт начальных запасов, накопленной добычи и остатков по месторождениям.';
 CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
 SET LOCAL search_path = pg_catalog, public;
 
@@ -79,15 +79,18 @@ CREATE TABLE IF NOT EXISTS reserves.reserve_line (
     resource_type_id integer NOT NULL REFERENCES reserves.resource_type (resource_type_id),
     category_id integer NOT NULL REFERENCES reserves.reserve_category (category_id),
     as_of_date date NOT NULL CHECK (isfinite(as_of_date)),
-    geological numeric(20,3) NOT NULL,
-    recoverable numeric(20,3) NOT NULL,
+    initial_geological numeric(20,3) NOT NULL,
+    initial_recoverable numeric(20,3) NOT NULL,
+    cumulative_production numeric(20,3) NOT NULL,
+    CHECK (cumulative_production <> 'NaN'::numeric
+           AND cumulative_production BETWEEN 0 AND initial_recoverable),
     FOREIGN KEY (field_id, calc_object_no) REFERENCES reserves.calc_object,
     CONSTRAINT reserve_line_grain UNIQUE (
         field_id, calc_object_no, resource_type_id, category_id, as_of_date
     ),
     CONSTRAINT reserve_line_amounts CHECK (
-        geological <> 'NaN'::numeric AND recoverable <> 'NaN'::numeric
-        AND geological >= 0 AND recoverable >= 0 AND recoverable <= geological
+        initial_geological <> 'NaN'::numeric AND initial_recoverable <> 'NaN'::numeric
+        AND initial_geological >= 0 AND initial_recoverable >= 0 AND initial_recoverable <= initial_geological
     )
 );
 
@@ -133,10 +136,20 @@ COMMENT ON TABLE reserves.reserve_line IS 'Одна оценка по объек
 COMMENT ON COLUMN reserves.reserve_line.field_id IS 'Месторождение, в котором действуют локальные номера.';
 COMMENT ON COLUMN reserves.reserve_line.reserve_line_id IS 'Идентификатор оценки запасов.';
 COMMENT ON COLUMN reserves.reserve_line.calc_object_no IS 'Объект в целом, без распределения запасов по пластам.';
-COMMENT ON COLUMN reserves.reserve_line.resource_type_id IS 'Вид сырья, определяющий единицу обоих показателей.';
+COMMENT ON COLUMN reserves.reserve_line.resource_type_id IS 'Вид сырья, определяющий единицу запасов и накопленной добычи.';
 COMMENT ON COLUMN reserves.reserve_line.category_id IS 'Категория запасов в данной оценке.';
 COMMENT ON COLUMN reserves.reserve_line.as_of_date IS 'Дата, на которую приведена оценка запасов.';
-COMMENT ON COLUMN reserves.reserve_line.geological IS 'Первоначальные геологические запасы в единице вида сырья.';
-COMMENT ON COLUMN reserves.reserve_line.recoverable IS 'Первоначальные извлекаемые запасы в той же единице.';
+COMMENT ON COLUMN reserves.reserve_line.initial_geological IS 'Первоначальные геологические запасы в единице вида сырья.';
+COMMENT ON COLUMN reserves.reserve_line.initial_recoverable IS 'Первоначальные извлекаемые запасы в той же единице.';
+
+COMMENT ON COLUMN reserves.reserve_line.cumulative_production IS 'Учебная накопленная добыча на дату оценки в единице сырья.';
+CREATE OR REPLACE VIEW reserves.reserve_balance AS
+SELECT l.*,
+       (initial_geological - cumulative_production)::numeric(20,3) AS remaining_geological,
+       (initial_recoverable - cumulative_production)::numeric(20,3) AS remaining_recoverable
+FROM reserves.reserve_line l;
+COMMENT ON VIEW reserves.reserve_balance IS 'Начальные запасы, добыча и остатки на дату оценки.';
+COMMENT ON COLUMN reserves.reserve_balance.remaining_geological IS 'Остаточные геологические запасы после вычета добычи.';
+COMMENT ON COLUMN reserves.reserve_balance.remaining_recoverable IS 'Остаточные извлекаемые запасы после вычета добычи.';
 
 COMMIT;

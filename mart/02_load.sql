@@ -54,9 +54,9 @@ ORDER BY o.field_id, o.calc_object_no, v.start_date;
 
 -- При пропуске версии LEFT JOIN даст NULL, обязательный ключ остановит загрузку.
 INSERT INTO fact_reserve (reserve_line_id, date_key, object_key, classification_key,
-                          geological, recoverable)
+                          initial_geological, initial_recoverable, cumulative_production)
 SELECT l.reserve_line_id, l.as_of_date, o.object_key, k.classification_key,
-       l.geological, l.recoverable
+       l.initial_geological, l.initial_recoverable, l.cumulative_production
 FROM reserves.reserve_line l
 JOIN reserves.resource_type r USING (resource_type_id)
 JOIN reserves.reserve_category c USING (category_id)

@@ -14,26 +14,30 @@ BEGIN
     -- Полное соединение выявляет как лишние факты, так и потерянные оценки.
     IF EXISTS (
         WITH restored AS (
-            SELECT x.reserve_line_id, x.date_key, x.geological, x.recoverable,
+            SELECT x.reserve_line_id, x.date_key, x.initial_geological, x.initial_recoverable,
+                   x.cumulative_production, x.remaining_geological, x.remaining_recoverable,
                    o.calc_object_no, o.field_id, o.valid_from, o.valid_to, o.composition,
                    k.resource_code, k.unit, k.category_code
             FROM mart.fact_reserve x
             JOIN mart.dim_calc_object o USING (object_key)
             JOIN mart.dim_classification k USING (classification_key)
         ), source_data AS (
-            SELECT l.reserve_line_id, l.as_of_date, l.geological, l.recoverable,
+            SELECT l.reserve_line_id, l.as_of_date, l.initial_geological, l.initial_recoverable,
+                   l.cumulative_production, l.remaining_geological, l.remaining_recoverable,
                    l.calc_object_no, o.field_id, r.code AS resource_code, r.unit,
                    c.code AS category_code
-            FROM reserves.reserve_line l
+            FROM reserves.reserve_balance l
             JOIN reserves.calc_object o USING (field_id, calc_object_no)
             JOIN reserves.resource_type r USING (resource_type_id)
             JOIN reserves.reserve_category c USING (category_id)
         )
         SELECT 1 FROM source_data s FULL JOIN restored t USING (reserve_line_id)
-        WHERE (s.as_of_date, s.geological, s.recoverable, s.calc_object_no, s.field_id,
+        WHERE (s.as_of_date, s.initial_geological, s.initial_recoverable,
+                   s.cumulative_production, s.remaining_geological, s.remaining_recoverable, s.calc_object_no, s.field_id,
                s.resource_code, s.unit, s.category_code)
               IS DISTINCT FROM
-              (t.date_key, t.geological, t.recoverable, t.calc_object_no, t.field_id,
+              (t.date_key, t.initial_geological, t.initial_recoverable,
+                   t.cumulative_production, t.remaining_geological, t.remaining_recoverable, t.calc_object_no, t.field_id,
                t.resource_code, t.unit, t.category_code)
            OR t.date_key < t.valid_from OR t.date_key >= t.valid_to
            OR t.composition IS DISTINCT FROM ARRAY(

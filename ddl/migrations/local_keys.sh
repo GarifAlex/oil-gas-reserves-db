@@ -47,10 +47,17 @@ SELECT o.field_id, o.calc_object_no, r.reservoir_no, c.formation_id, c.valid_fro
 FROM previous_keys.calc_object_reservoir c
 JOIN objects o USING (calc_object_id)
 JOIN pools r USING (field_id, reservoir_id);
-INSERT INTO reserve_line OVERRIDING SYSTEM VALUE
+INSERT INTO reserve_line (reserve_line_id, field_id, calc_object_no, resource_type_id, category_id,
+                          as_of_date, initial_geological, initial_recoverable, cumulative_production) OVERRIDING SYSTEM VALUE
 SELECT l.reserve_line_id, o.field_id, o.calc_object_no, l.resource_type_id, l.category_id,
-       l.as_of_date, l.geological, l.recoverable
+       l.as_of_date, l.geological, l.recoverable,
+       CASE WHEN c.code = 'A' THEN round(
+           min(l.recoverable) OVER (
+               PARTITION BY o.field_id, o.calc_object_no, l.resource_type_id, l.category_id
+           ) * 0.05 * (extract(year FROM l.as_of_date) - 2017), 3)
+           ELSE 0 END
 FROM previous_keys.reserve_line l JOIN objects o USING (calc_object_id)
+JOIN reserve_category c USING (category_id)
 ORDER BY l.as_of_date, l.reserve_line_id;
 SELECT setval(pg_get_serial_sequence('reserves.reserve_line','reserve_line_id'),
               greatest(max(reserve_line_id), (SELECT last_value FROM previous_keys.reserve_line_reserve_line_id_seq)))
@@ -71,7 +78,7 @@ BEGIN
     ) OR EXISTS (
         WITH restored AS (
             SELECT l.reserve_line_id, o.calc_object_id, l.resource_type_id, l.category_id,
-                   l.as_of_date, l.geological, l.recoverable
+                   l.as_of_date, l.initial_geological, l.initial_recoverable
             FROM reserve_line l JOIN objects o USING (field_id, calc_object_no)
         )
         (TABLE previous_keys.reserve_line EXCEPT ALL TABLE restored)

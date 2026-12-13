@@ -19,7 +19,7 @@ BEGIN
         (-1, -1, -1, -1, '2023-01-01', '2024-01-01'),
         (-1, -1, -1, -1, '2024-01-01', '2025-01-01');
     INSERT INTO reserve_line OVERRIDING SYSTEM VALUE
-    VALUES (-1, -1, -1, oil, cat, '2024-01-01', 400, 120);
+    VALUES (-1, -1, -1, oil, cat, '2024-01-01', 400, 120, 25);
 
     -- На втором месторождении есть объект с тем же номером. Чужие пласт и залежь запрещены.
     BEGIN
@@ -54,27 +54,27 @@ BEGIN
     END;
     BEGIN
         INSERT INTO reserve_line OVERRIDING SYSTEM VALUE
-        VALUES (-2, -1, -1, oil, cat, '2024-01-01', 500, 140);
+        VALUES (-2, -1, -1, oil, cat, '2024-01-01', 500, 140, 0);
         RAISE EXCEPTION 'Принят повтор оценки';
     EXCEPTION WHEN unique_violation THEN NULL;
     END;
     BEGIN
-        UPDATE reserve_line SET recoverable = 401 WHERE reserve_line_id = -1;
+        UPDATE reserve_line SET initial_recoverable = 401 WHERE reserve_line_id = -1;
         RAISE EXCEPTION 'Извлекаемые запасы превысили геологические';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        UPDATE reserve_line SET recoverable = -1 WHERE reserve_line_id = -1;
+        UPDATE reserve_line SET initial_recoverable = -1 WHERE reserve_line_id = -1;
         RAISE EXCEPTION 'Приняты отрицательные запасы';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        UPDATE reserve_line SET geological = 'NaN' WHERE reserve_line_id = -1;
+        UPDATE reserve_line SET initial_geological = 'NaN' WHERE reserve_line_id = -1;
         RAISE EXCEPTION 'Принято значение NaN';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
     BEGIN
-        UPDATE reserve_line SET geological = NULL WHERE reserve_line_id = -1;
+        UPDATE reserve_line SET initial_geological = NULL WHERE reserve_line_id = -1;
         RAISE EXCEPTION 'Пропущено обязательное значение';
     EXCEPTION WHEN not_null_violation THEN NULL;
     END;
@@ -99,7 +99,31 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'В схеме reserves остались пользовательские триггеры';
     END IF;
-    UPDATE reserve_line SET geological = 0, recoverable = 0 WHERE reserve_line_id = -1;
+    IF NOT EXISTS (SELECT 1 FROM reserve_balance WHERE reserve_line_id = -1
+                   AND remaining_geological = 375 AND remaining_recoverable = 95) THEN
+        RAISE EXCEPTION 'Ошибка расчёта остатков';
+    END IF;
+    BEGIN
+        UPDATE reserve_line SET cumulative_production = 121 WHERE reserve_line_id = -1;
+        RAISE EXCEPTION 'Добыча больше начальных извлекаемых запасов';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE reserve_line SET cumulative_production = -1 WHERE reserve_line_id = -1;
+        RAISE EXCEPTION 'Принята отрицательная добыча';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE reserve_balance SET remaining_recoverable = 0 WHERE reserve_line_id = -1;
+        RAISE EXCEPTION 'Удалось записать остаток вручную';
+    EXCEPTION WHEN feature_not_supported THEN NULL;
+    END;
+    UPDATE reserve_line SET cumulative_production = 120 WHERE reserve_line_id = -1;
+    IF NOT EXISTS (SELECT 1 FROM reserve_balance WHERE reserve_line_id = -1
+                   AND remaining_recoverable = 0 AND remaining_geological = 280) THEN
+        RAISE EXCEPTION 'Ошибка при полном извлечении';
+    END IF;
+    UPDATE reserve_line SET initial_geological = 0, initial_recoverable = 0, cumulative_production = 0 WHERE reserve_line_id = -1;
 END;
 $$;
 
