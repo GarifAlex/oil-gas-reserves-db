@@ -15,7 +15,7 @@
 | 5 | [DDL и ограничения целостности](ddl/README.md) · [Справочники](data/README.md) · [Тесты](tests/01_schema.sql) |
 | 6 | [Генератор учебных данных](data/02_generate.sql) · [Распределение оценок](data/README.md) · [Проверка данных](tests/02_data.sql) |
 | 7 | [Три индекса](queries/01_indexes.sql) · [Сравнение планов](#индексы-и-планы-выполнения) · [Полный вывод EXPLAIN ANALYZE](queries/explain_results.txt) |
-| 8 | [Пять запросов и примеры результатов](queries/README.md#пункт-8-бизнес-вопросы) · [Проверка запросов](tests/04_queries.sh) |
+| 8 | [Пять запросов и примеры результатов](queries/README.md#пункт-8-бизнес-вопросы) · [Проверка запросов](tests/04_queries.sql) |
 | 9 | [Функция изменения оценки в процентах](queries/09_change_pct.sql) · [Тестовые вызовы](tests/06_change_pct.sql) |
 | 10 | [Витрина по Кимбаллу и SCD-2](mart/README.md) · [Пример отчёта](mart/03_report.sql) · [Сверка с источником](tests/07_mart.sql) |
 | 11 | [Репозиторий на GitHub](https://github.com/GarifAlex/oil-gas-reserves-db) · [Локальная установка](#локальный-postgresql) · [Docker Compose](#docker-compose) |
@@ -108,9 +108,9 @@ SELECT current_user;
 
 Для базы версии `06f52d5` с локальными номерами и полями `geological`, `recoverable` сначала сделайте резервную копию. Один раз выполните из корня проекта `psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/migrations/balances.sql`. Скрипт обновляет таблицы оценок и витрины в одной транзакции. Для новой установки этот шаг пропустите.
 
-Для учебной базы версии `0510104` с таблицей `calc_object_reservoir` предусмотрен [однократный переход](ddl/README.md#переход-на-локальные-номера). Для новой базы выберите один способ установки. Команды рассчитаны на запуск из корня проекта в отдельной учебной базе. Для локальной установки нужны PostgreSQL 15 или новее с доступным расширением `btree_gist`, клиент `psql`, Bash и права администратора для создания роли чтения. В Docker установка выполняется от пользователя `coursework`.
+Для учебной базы версии `0510104` с таблицей `calc_object_reservoir` предусмотрен [однократный переход](ddl/README.md#переход-на-локальные-номера). Для новой базы выберите один способ установки. Команды рассчитаны на запуск из корня проекта в отдельной учебной базе. Для локальной установки нужны PostgreSQL 15 или новее с доступным расширением `btree_gist`, клиент `psql` и права администратора для создания роли чтения. В Docker установка выполняется от пользователя `coursework`.
 
-```bash
+```text
 git clone https://github.com/GarifAlex/oil-gas-reserves-db.git
 cd oil-gas-reserves-db
 ```
@@ -119,13 +119,13 @@ cd oil-gas-reserves-db
 
 В macOS с Postgres.app, если терминал не находит `psql`, добавьте каталог утилит в путь текущего сеанса.
 
-```bash
+```text
 export PATH="/Applications/Postgres.app/Contents/Versions/latest/bin:$PATH"
 ```
 
 Для новой локальной базы PostgreSQL выполните команды из корня репозитория. Если база `oil_gas_reserves` уже создана, пропустите первую команду.
 
-```bash
+```text
 createdb oil_gas_reserves
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f ddl/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f data/01_reference.sql
@@ -139,7 +139,7 @@ psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f mart/02_load.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/01_schema.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/02_data.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/03_normalization.sql
-bash tests/04_queries.sh -d oil_gas_reserves
+psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/04_queries.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/05_reader.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/06_change_pct.sql
 psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f tests/07_mart.sql
@@ -152,7 +152,7 @@ psql -X -v ON_ERROR_STOP=1 -d oil_gas_reserves -f queries/03_compare.sql
 
 Если том уже содержит схему и справочники из пункта 5, выполните оставшиеся шаги в работающем контейнере. Для базы с оценками и примером нормализации выполните команды начиная с установки индексов.
 
-```bash
+```text
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < data/02_generate.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < ddl/02_normalization.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -1 -f /coursework/queries/01_indexes.sql
@@ -164,20 +164,15 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_re
 
 Проверки в контейнере выполняются отдельно.
 
-```bash
+```text
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/01_schema.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/02_data.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/03_normalization.sql
+docker compose exec -T -w /coursework db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/04_queries.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/05_reader.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/06_change_pct.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves < tests/07_mart.sql
 docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U coursework -d oil_gas_reserves -f /coursework/queries/03_compare.sql
-```
-
-Для проверки пяти бизнес-запросов в Docker запустите тест с компьютера, на котором установлены Bash и `psql`. Порт по умолчанию — 5433. При запросе пароля укажите значение `COURSEWORK_DB_PASSWORD` из [настроек Compose](compose.yaml), по умолчанию `coursework`.
-
-```bash
-bash tests/04_queries.sh -h 127.0.0.1 -p 5433 -U coursework -d oil_gas_reserves
 ```
 
 ### Проверка установки

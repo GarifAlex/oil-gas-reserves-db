@@ -1,15 +1,31 @@
-#!/usr/bin/env bash
-# Проверяем сами файлы запросов на наборе пункта 6. Аргументы передаются psql.
-set -euo pipefail
-cd "$(dirname "$0")/.."
-{
-    echo 'BEGIN;'
-    for file in queries/0[4-8]_*.sql; do
-        table=q_$(basename "$file" .sql)
-        echo "CREATE TEMP TABLE $table AS"
-        cat "$file"
-    done
-    cat <<'SQL'
+-- Запуск из корня проекта через psql. Сверяем именно файлы отчётов.
+\set ON_ERROR_STOP on
+BEGIN;
+CREATE TEMP TABLE query_lines (line_no serial, body text) ON COMMIT DROP;
+
+-- Читаем каждую строку SQL целиком. Управляющие символы вместо запятой
+-- и кавычки позволяют сохранить текст запроса, включая литералы и отступы.
+CREATE FUNCTION pg_temp.run_report(target name) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    report text;
+BEGIN
+    SELECT string_agg(body, E'\n' ORDER BY line_no) INTO STRICT report FROM query_lines;
+    EXECUTE format('CREATE TEMP TABLE %I AS %s', target, report);
+    TRUNCATE query_lines;
+END;
+$$;
+
+\copy query_lines(body) FROM 'queries/04_field_totals.sql' WITH (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02')
+SELECT pg_temp.run_report('q_04_field_totals');
+\copy query_lines(body) FROM 'queries/05_above_average.sql' WITH (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02')
+SELECT pg_temp.run_report('q_05_above_average');
+\copy query_lines(body) FROM 'queries/06_object_composition.sql' WITH (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02')
+SELECT pg_temp.run_report('q_06_object_composition');
+\copy query_lines(body) FROM 'queries/07_field_ranking.sql' WITH (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02')
+SELECT pg_temp.run_report('q_07_field_ranking');
+\copy query_lines(body) FROM 'queries/08_estimate_changes.sql' WITH (FORMAT csv, DELIMITER E'\x01', QUOTE E'\x02')
+SELECT pg_temp.run_report('q_08_estimate_changes');
+
 DO $$
 BEGIN
     IF (SELECT count(*) FROM q_04_field_totals) <> 157 OR EXISTS (
@@ -79,5 +95,3 @@ BEGIN
 END;
 $$;
 ROLLBACK;
-SQL
-} | psql -X -v ON_ERROR_STOP=1 "$@"
