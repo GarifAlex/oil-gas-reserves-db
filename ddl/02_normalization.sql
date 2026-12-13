@@ -60,9 +60,9 @@ JOIN reserves.reserve_category k ON k.code = 'C1';
 -- 0НФ. В одной ячейке находится список позиций по объекту на дату.
 CREATE TABLE IF NOT EXISTS normalization.demo_01_reserves_0nf (
     calc_object_id integer NOT NULL,
-    object_name text NOT NULL,
+    object_name varchar(100) NOT NULL,
     field_id integer NOT NULL,
-    field_name text NOT NULL,
+    field_name varchar(100) NOT NULL,
     as_of_date date NOT NULL,
     estimates jsonb NOT NULL CHECK (jsonb_typeof(estimates) = 'array'),
     PRIMARY KEY (calc_object_id, as_of_date)
@@ -72,14 +72,14 @@ COMMENT ON COLUMN demo_01_reserves_0nf.estimates IS 'Повторяющаяся 
 -- 1НФ. Оценка занимает одну строку. Названия и единица ещё повторяются.
 CREATE TABLE IF NOT EXISTS normalization.demo_02_reserves_1nf (
     calc_object_id integer NOT NULL,
-    object_name text NOT NULL,
+    object_name varchar(100) NOT NULL,
     field_id integer NOT NULL,
-    field_name text NOT NULL,
+    field_name varchar(100) NOT NULL,
     resource_type_id integer NOT NULL,
-    resource_name text NOT NULL,
-    unit text NOT NULL,
+    resource_name varchar(100) NOT NULL,
+    unit varchar(10) NOT NULL,
     category_id integer NOT NULL,
-    category_code text NOT NULL,
+    category_code varchar(2) NOT NULL,
     as_of_date date NOT NULL,
     geological numeric(20,3) NOT NULL,
     recoverable numeric(20,3) NOT NULL,
@@ -89,9 +89,9 @@ CREATE TABLE IF NOT EXISTS normalization.demo_02_reserves_1nf (
 -- 2НФ и 3НФ используют общие справочники сырья и категорий из reserves.
 CREATE TABLE IF NOT EXISTS normalization.demo_03_objects_2nf (
     calc_object_id integer PRIMARY KEY,
-    object_name text NOT NULL,
+    object_name varchar(100) NOT NULL,
     field_id integer NOT NULL,
-    field_name text NOT NULL
+    field_name varchar(100) NOT NULL
 );
 CREATE TABLE IF NOT EXISTS normalization.demo_04_reserves_2nf (
     calc_object_id integer REFERENCES demo_03_objects_2nf,
@@ -106,12 +106,12 @@ CREATE TABLE IF NOT EXISTS normalization.demo_04_reserves_2nf (
 -- 3НФ. Месторождение вынесено из объекта. У оценки сохранён уникальный бизнес-ключ.
 CREATE TABLE IF NOT EXISTS normalization.demo_05_field_3nf (
     field_id integer PRIMARY KEY,
-    name text NOT NULL
+    name varchar(100) NOT NULL
 );
 CREATE TABLE IF NOT EXISTS normalization.demo_06_calc_object_3nf (
     calc_object_id integer PRIMARY KEY,
     field_id integer NOT NULL REFERENCES demo_05_field_3nf,
-    name text NOT NULL
+    name varchar(100) NOT NULL
 );
 CREATE TABLE IF NOT EXISTS normalization.demo_07_reserve_line_3nf (
     reserve_line_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

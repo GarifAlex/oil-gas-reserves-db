@@ -8,28 +8,28 @@ SET LOCAL search_path = pg_catalog, public;
 
 CREATE TABLE IF NOT EXISTS reserves.field (
     field_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name text NOT NULL CHECK (name ~ '[^[:space:]]')
+    name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]')
 );
 
 -- Локальный номер имеет смысл только в пределах месторождения.
 CREATE TABLE IF NOT EXISTS reserves.formation (
     field_id integer NOT NULL REFERENCES reserves.field (field_id),
     formation_no integer NOT NULL,
-    name text NOT NULL CHECK (name ~ '[^[:space:]]'),
+    name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]'),
     PRIMARY KEY (field_id, formation_no)
 );
 
 CREATE TABLE IF NOT EXISTS reserves.reservoir (
     field_id integer NOT NULL REFERENCES reserves.field (field_id),
     reservoir_no integer NOT NULL,
-    name text NOT NULL CHECK (name ~ '[^[:space:]]'),
+    name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]'),
     PRIMARY KEY (field_id, reservoir_no)
 );
 
 CREATE TABLE IF NOT EXISTS reserves.calc_object (
     field_id integer NOT NULL REFERENCES reserves.field (field_id),
     calc_object_no integer NOT NULL,
-    name text NOT NULL CHECK (name ~ '[^[:space:]]'),
+    name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]'),
     PRIMARY KEY (field_id, calc_object_no)
 );
 
@@ -57,9 +57,9 @@ CREATE TABLE IF NOT EXISTS reserves.calc_object_composition (
 
 CREATE TABLE IF NOT EXISTS reserves.resource_type (
     resource_type_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    code text NOT NULL UNIQUE,
-    name text NOT NULL CHECK (name ~ '[^[:space:]]'),
-    unit text NOT NULL,
+    code varchar(4) NOT NULL UNIQUE,
+    name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]'),
+    unit varchar(10) NOT NULL,
     CONSTRAINT resource_type_unit CHECK (
         (code IN ('OIL', 'COND') AND unit = 'тыс. т') OR
         (code = 'GAS' AND unit = 'млн м³')
@@ -68,8 +68,8 @@ CREATE TABLE IF NOT EXISTS reserves.resource_type (
 
 CREATE TABLE IF NOT EXISTS reserves.reserve_category (
     category_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    code text NOT NULL UNIQUE CHECK (code IN ('A', 'B1', 'B2', 'C1', 'C2')),
-    name text NOT NULL CHECK (name ~ '[^[:space:]]')
+    code varchar(2) NOT NULL UNIQUE CHECK (code IN ('A', 'B1', 'B2', 'C1', 'C2')),
+    name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]')
 );
 
 CREATE TABLE IF NOT EXISTS reserves.reserve_line (

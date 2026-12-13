@@ -21,6 +21,12 @@ BEGIN
     INSERT INTO reserve_line OVERRIDING SYSTEM VALUE
     VALUES (-1, -1, -1, oil, cat, '2024-01-01', 400, 120, 25);
 
+    BEGIN
+        UPDATE field SET name = repeat('Я', 101) WHERE field_id = -1;
+        RAISE EXCEPTION 'Принято имя длиннее 100 символов';
+    EXCEPTION WHEN string_data_right_truncation THEN NULL;
+    END;
+
     -- На втором месторождении есть объект с тем же номером. Чужие пласт и залежь запрещены.
     BEGIN
         INSERT INTO calc_object_composition VALUES (-1, -1, -1, -2, '2026-01-01', NULL);

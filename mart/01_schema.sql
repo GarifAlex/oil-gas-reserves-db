@@ -12,20 +12,20 @@ CREATE TABLE IF NOT EXISTS mart.dim_date (
 
 CREATE TABLE IF NOT EXISTS mart.dim_classification (
     classification_key integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    resource_code text NOT NULL,
-    resource_name text NOT NULL,
-    unit text NOT NULL,
-    category_code text NOT NULL,
-    category_name text NOT NULL,
+    resource_code varchar(4) NOT NULL,
+    resource_name varchar(100) NOT NULL,
+    unit varchar(10) NOT NULL,
+    category_code varchar(2) NOT NULL,
+    category_name varchar(100) NOT NULL,
     UNIQUE (resource_code, category_code)
 );
 
 CREATE TABLE IF NOT EXISTS mart.dim_calc_object (
     object_key integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     calc_object_no integer NOT NULL,
-    object_name text NOT NULL,
+    object_name varchar(100) NOT NULL,
     field_id integer NOT NULL,
-    field_name text NOT NULL,
+    field_name varchar(100) NOT NULL,
     composition integer[][] NOT NULL CHECK (cardinality(composition) > 0),
     valid_from date NOT NULL,
     valid_to date,
