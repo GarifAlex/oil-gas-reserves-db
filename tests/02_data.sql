@@ -7,6 +7,43 @@ DECLARE
     total bigint;
     changed bigint;
 BEGIN
+    -- Минимальная кратность ЛМД для завершённого набора.
+    IF EXISTS (
+        SELECT 1 FROM field parent
+        WHERE NOT EXISTS (SELECT 1 FROM calc_object child
+                          WHERE child.field_id = parent.field_id)
+    ) THEN
+        RAISE EXCEPTION 'Неполная связь field → calc_object. Отсутствует подсчётный объект';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM field parent
+        WHERE NOT EXISTS (SELECT 1 FROM formation child
+                          WHERE child.field_id = parent.field_id)
+    ) THEN
+        RAISE EXCEPTION 'Неполная связь field → formation. Отсутствует пласт';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM field parent
+        WHERE NOT EXISTS (SELECT 1 FROM reservoir child
+                          WHERE child.field_id = parent.field_id)
+    ) THEN
+        RAISE EXCEPTION 'Неполная связь field → reservoir. Отсутствует залежь';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM calc_object parent
+        WHERE NOT EXISTS (SELECT 1 FROM calc_object_composition child
+                          WHERE child.field_id = parent.field_id AND child.calc_object_no = parent.calc_object_no)
+    ) THEN
+        RAISE EXCEPTION 'Неполная связь calc_object → calc_object_composition. Отсутствует элемент состава';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM calc_object parent
+        WHERE NOT EXISTS (SELECT 1 FROM reserve_line child
+                          WHERE child.field_id = parent.field_id AND child.calc_object_no = parent.calc_object_no)
+    ) THEN
+        RAISE EXCEPTION 'Неполная связь calc_object → reserve_line. Отсутствует оценка запасов';
+    END IF;
+
     SELECT count(*) INTO total FROM reserve_line;
     IF total < 1000 THEN
         RAISE EXCEPTION 'Пункт 6 требует минимум 1 000 оценок, найдено %', total;
