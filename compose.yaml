@@ -19,6 +19,7 @@ services:
       - ./mart/01_schema.sql:/docker-entrypoint-initdb.d/08_mart_schema.sql:ro
       - ./mart/02_load.sql:/docker-entrypoint-initdb.d/09_mart_load.sql:ro
       - ./queries:/coursework/queries:ro
+      - ./tests:/coursework/tests:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "coursework", "-d", "oil_gas_reserves"]
       interval: 3s
