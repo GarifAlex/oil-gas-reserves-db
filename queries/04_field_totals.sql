@@ -5,7 +5,6 @@ SELECT l.as_of_date, f.field_id, f.name AS field_name,
        sum(l.cumulative_production) AS total_production,
        sum(l.remaining_recoverable) AS total_remaining_recoverable
 FROM reserves.reserve_balance l
-JOIN reserves.calc_object o USING (field_id, calc_object_no)
 JOIN reserves.field f USING (field_id)
 JOIN reserves.resource_type r USING (resource_type_id)
 WHERE l.as_of_date = DATE '2025-12-31'

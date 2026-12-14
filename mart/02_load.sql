@@ -11,7 +11,7 @@ WITH bounds AS (
 )
 INSERT INTO dim_date (date_key, calendar_year, quarter_number, month_number)
 SELECT d::date, extract(year FROM d), extract(quarter FROM d), extract(month FROM d)
-FROM bounds CROSS JOIN LATERAL generate_series(first_day, last_day, interval '1 day') AS days(d);
+FROM bounds CROSS JOIN generate_series(first_day, last_day, interval '1 day') AS days(d);
 
 INSERT INTO dim_classification (resource_code, resource_name, unit, category_code, category_name)
 SELECT r.code, r.name, r.unit, c.code, c.name
@@ -35,7 +35,7 @@ WITH boundaries AS (
            ) AS pairs
     FROM boundaries b
 ), compared AS (
-    SELECT field_id, calc_object_no, start_date, pairs,
+    SELECT states.*,
            lag(pairs) OVER (PARTITION BY field_id, calc_object_no ORDER BY start_date) AS prior_pairs
     FROM states
 ), versions AS (

@@ -48,10 +48,9 @@ BEGIN
     -- Независимый расчёт среднего оконной функцией.
     IF (SELECT count(*) FROM q_05_above_average) <> 63 OR EXISTS (
         WITH oil AS (
-            SELECT o.field_id, o.calc_object_no, l.initial_recoverable,
-                   avg(l.initial_recoverable) OVER (PARTITION BY o.field_id) AS mean_value
+            SELECT l.field_id, l.calc_object_no, l.initial_recoverable,
+                   avg(l.initial_recoverable) OVER (PARTITION BY l.field_id) AS mean_value
             FROM reserves.reserve_line l
-            JOIN reserves.calc_object o USING (field_id, calc_object_no)
             JOIN reserves.resource_type r USING (resource_type_id)
             JOIN reserves.reserve_category c USING (category_id)
             WHERE l.as_of_date = DATE '2025-12-31' AND r.code = 'OIL' AND c.code = 'C1'

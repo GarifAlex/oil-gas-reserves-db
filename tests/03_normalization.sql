@@ -1,17 +1,17 @@
 -- Показать в DBeaver целиком через «Выполнить SQL-скрипт» после ddl/02_normalization.sql.
 -- Изменения каждой демонстрации отменяются. Справочники reserves доступны только для чтения в этом примере.
 BEGIN;
-SET LOCAL search_path = pg_catalog, normalization;
+SET LOCAL search_path = pg_catalog, normalization, pg_temp;
 
--- Считаем строки, а не приблизительные оценки планировщика.
-CREATE TEMP VIEW demo_sizes AS
-SELECT 'demo_01_reserves_0nf' AS table_name, count(*) AS row_count FROM demo_01_reserves_0nf
-UNION ALL SELECT 'demo_02_reserves_1nf', count(*) FROM demo_02_reserves_1nf
-UNION ALL SELECT 'demo_03_objects_2nf', count(*) FROM demo_03_objects_2nf
-UNION ALL SELECT 'demo_04_reserves_2nf', count(*) FROM demo_04_reserves_2nf
-UNION ALL SELECT 'demo_05_field_3nf', count(*) FROM demo_05_field_3nf
-UNION ALL SELECT 'demo_06_calc_object_3nf', count(*) FROM demo_06_calc_object_3nf
-UNION ALL SELECT 'demo_07_reserve_line_3nf', count(*) FROM demo_07_reserve_line_3nf;
+-- В каждой строке указаны имя таблицы и точное число записей.
+CREATE TEMP VIEW demo_sizes (table_name, row_count) AS VALUES
+    ('demo_01_reserves_0nf',     (SELECT count(*) FROM demo_01_reserves_0nf)),
+    ('demo_02_reserves_1nf',     (SELECT count(*) FROM demo_02_reserves_1nf)),
+    ('demo_03_objects_2nf',      (SELECT count(*) FROM demo_03_objects_2nf)),
+    ('demo_04_reserves_2nf',     (SELECT count(*) FROM demo_04_reserves_2nf)),
+    ('demo_05_field_3nf',        (SELECT count(*) FROM demo_05_field_3nf)),
+    ('demo_06_calc_object_3nf',  (SELECT count(*) FROM demo_06_calc_object_3nf)),
+    ('demo_07_reserve_line_3nf', (SELECT count(*) FROM demo_07_reserve_line_3nf));
 
 SELECT table_name, row_count FROM demo_sizes ORDER BY table_name;
 DO $$
@@ -21,14 +21,9 @@ BEGIN
            WHERE table_schema = 'normalization' AND table_type = 'BASE TABLE') <> 7 THEN
         RAISE EXCEPTION 'Ожидалось семь таблиц минимум по 100 строк';
     END IF;
-    -- Прежняя ведомость могла успешно восстанавливаться из собственной 3НФ,
-    -- хотя сохраняла сквозные номера из старой схемы с пропусками.
-    IF EXISTS (
-        SELECT FROM (
-            SELECT calc_object_id, row_number() OVER (ORDER BY calc_object_id) AS expected
-            FROM demo_06_calc_object_3nf
-        ) numbered WHERE calc_object_id <> expected
-    ) THEN
+    -- Первичный ключ исключает повторы. Без пропусков номера идут от 1 до числа объектов.
+    IF (SELECT min(calc_object_id) <> 1 OR max(calc_object_id) <> count(*)
+        FROM demo_06_calc_object_3nf) THEN
         RAISE EXCEPTION 'Ведомость использует старую нумерацию. Обновите её через ddl/02_normalization.sql';
     END IF;
     IF (SELECT count(*) FROM pg_constraint
@@ -42,17 +37,22 @@ $$;
 -- 1. Вставка. Для регистрации нового объекта в общей ведомости не хватает оценки.
 SAVEPOINT before_insert;
 DO $$
+DECLARE
+    demo_field record;
 BEGIN
+    -- Обе попытки относятся к одному и тому же месторождению.
+    SELECT field_id, name INTO STRICT demo_field
+    FROM demo_05_field_3nf WHERE name = 'УЧ-003 Северо-Лесное';
     BEGIN
         INSERT INTO demo_02_reserves_1nf (calc_object_id, object_name, field_id, field_name)
-        SELECT -1, 'Новый объект', field_id, name FROM demo_05_field_3nf WHERE name = 'УЧ-003 Северо-Лесное';
+        VALUES (-1, 'Новый объект', demo_field.field_id, demo_field.name);
         RAISE EXCEPTION 'В 1НФ неожиданно удалось добавить объект без оценки';
     EXCEPTION WHEN not_null_violation THEN
         RAISE NOTICE '1НФ. Вставка отклонена, обязательные поля оценки не заполнены.';
     END;
 
     INSERT INTO demo_06_calc_object_3nf (calc_object_id, field_id, name)
-    SELECT -1, field_id, 'Новый объект' FROM demo_05_field_3nf WHERE name = 'УЧ-003 Северо-Лесное';
+    VALUES (-1, demo_field.field_id, 'Новый объект');
     IF NOT EXISTS (SELECT 1 FROM demo_06_calc_object_3nf WHERE calc_object_id = -1) THEN
         RAISE EXCEPTION 'Объект не зарегистрирован в 3НФ';
     END IF;
@@ -88,8 +88,9 @@ ROLLBACK TO before_update;
 -- 3. Удаление. В выборке объект ПО-003-02 представлен одной оценкой газа.
 SAVEPOINT before_delete;
 DELETE FROM demo_02_reserves_1nf WHERE object_name = 'ПО-003-02';
-DELETE FROM demo_07_reserve_line_3nf
-WHERE calc_object_id IN (SELECT calc_object_id FROM demo_06_calc_object_3nf WHERE name = 'ПО-003-02');
+DELETE FROM demo_07_reserve_line_3nf l
+USING demo_06_calc_object_3nf o
+WHERE l.calc_object_id = o.calc_object_id AND o.name = 'ПО-003-02';
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM demo_02_reserves_1nf WHERE object_name = 'ПО-003-02')

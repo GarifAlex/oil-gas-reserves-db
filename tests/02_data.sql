@@ -7,40 +7,25 @@ DECLARE
     total bigint;
     changed bigint;
 BEGIN
-    -- Минимальная кратность ЛМД для завершённого набора.
-    IF EXISTS (
-        SELECT 1 FROM field parent
-        WHERE NOT EXISTS (SELECT 1 FROM calc_object child
-                          WHERE child.field_id = parent.field_id)
-    ) THEN
+    -- EXCEPT оставляет ключи родителей, у которых нет ни одной дочерней записи.
+    IF EXISTS (SELECT field_id FROM field
+               EXCEPT SELECT field_id FROM calc_object) THEN
         RAISE EXCEPTION 'Неполная связь field → calc_object. Отсутствует подсчётный объект';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM field parent
-        WHERE NOT EXISTS (SELECT 1 FROM formation child
-                          WHERE child.field_id = parent.field_id)
-    ) THEN
+    IF EXISTS (SELECT field_id FROM field
+               EXCEPT SELECT field_id FROM formation) THEN
         RAISE EXCEPTION 'Неполная связь field → formation. Отсутствует пласт';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM field parent
-        WHERE NOT EXISTS (SELECT 1 FROM reservoir child
-                          WHERE child.field_id = parent.field_id)
-    ) THEN
+    IF EXISTS (SELECT field_id FROM field
+               EXCEPT SELECT field_id FROM reservoir) THEN
         RAISE EXCEPTION 'Неполная связь field → reservoir. Отсутствует залежь';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM calc_object parent
-        WHERE NOT EXISTS (SELECT 1 FROM calc_object_composition child
-                          WHERE child.field_id = parent.field_id AND child.calc_object_no = parent.calc_object_no)
-    ) THEN
+    IF EXISTS (SELECT field_id, calc_object_no FROM calc_object
+               EXCEPT SELECT field_id, calc_object_no FROM calc_object_composition) THEN
         RAISE EXCEPTION 'Неполная связь calc_object → calc_object_composition. Отсутствует элемент состава';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM calc_object parent
-        WHERE NOT EXISTS (SELECT 1 FROM reserve_line child
-                          WHERE child.field_id = parent.field_id AND child.calc_object_no = parent.calc_object_no)
-    ) THEN
+    IF EXISTS (SELECT field_id, calc_object_no FROM calc_object
+               EXCEPT SELECT field_id, calc_object_no FROM reserve_line) THEN
         RAISE EXCEPTION 'Неполная связь calc_object → reserve_line. Отсутствует оценка запасов';
     END IF;
 
@@ -50,12 +35,11 @@ BEGIN
     END IF;
     IF EXISTS (
         SELECT 1 FROM (
-            SELECT l.*, c.code, min(initial_recoverable) OVER (PARTITION BY field_id, calc_object_no, resource_type_id, category_id) AS minimum,
-                   lag(cumulative_production) OVER (
-                PARTITION BY field_id, calc_object_no, resource_type_id, category_id
-                ORDER BY as_of_date
-            ) AS prior_amount
+            SELECT l.*, c.code,
+                   min(initial_recoverable) OVER series AS minimum,
+                   lag(cumulative_production) OVER (series ORDER BY as_of_date) AS prior_amount
             FROM reserve_balance l JOIN reserve_category c USING (category_id)
+            WINDOW series AS (PARTITION BY field_id, calc_object_no, resource_type_id, category_id)
         ) h WHERE cumulative_production < prior_amount
            OR cumulative_production <> CASE WHEN code = 'A' THEN round(minimum * 0.05 * (extract(year FROM as_of_date) - 2017), 3) ELSE 0 END
            OR remaining_geological <> initial_geological - cumulative_production
@@ -120,11 +104,11 @@ BEGIN
 
     -- Для сравнения со средним нужны разные значения внутри одного месторождения.
     IF NOT EXISTS (
-        SELECT 1 FROM reserve_line l JOIN calc_object o USING (field_id, calc_object_no)
+        SELECT 1 FROM reserve_line l
         JOIN resource_type r USING (resource_type_id)
         JOIN reserve_category k USING (category_id)
         WHERE as_of_date = DATE '2025-12-31' AND r.code = 'OIL' AND k.code = 'C1'
-        GROUP BY o.field_id HAVING min(initial_recoverable) < max(initial_recoverable)
+        GROUP BY l.field_id HAVING min(initial_recoverable) < max(initial_recoverable)
     ) THEN
         RAISE EXCEPTION 'Нет объектов для содержательного сравнения со средним';
     END IF;

@@ -2,9 +2,7 @@
 -- и категории с предыдущей оценки? Совпадал ли состав на обе даты?
 -- LAG обращается к предыдущей имеющейся оценке даже при пропуске года.
 WITH history AS (
-    SELECT l.field_id, l.calc_object_no, l.resource_type_id, l.category_id, l.as_of_date,
-           l.initial_geological, l.initial_recoverable, l.cumulative_production,
-           l.remaining_geological, l.remaining_recoverable,
+    SELECT l.*,
            -- Порядок пар фиксирован. Замена пласта меняет набор даже при равном числе пар.
            ARRAY(
                SELECT ARRAY[c.reservoir_no, c.formation_no]
@@ -18,8 +16,10 @@ WITH history AS (
 )
 SELECT o.field_id, o.calc_object_no, o.name AS object_name, r.code AS resource_code,
        c.code AS category_code, r.unit, lag(h.as_of_date) OVER w AS previous_date,
-       h.as_of_date, h.initial_geological, h.initial_geological - lag(h.initial_geological) OVER w AS geological_change,
-       h.initial_recoverable, h.initial_recoverable - lag(h.initial_recoverable) OVER w AS recoverable_change,
+       h.as_of_date, h.initial_geological,
+       h.initial_geological - lag(h.initial_geological) OVER w AS geological_change,
+       h.initial_recoverable,
+       h.initial_recoverable - lag(h.initial_recoverable) OVER w AS recoverable_change,
        reserves.reserve_change_pct(lag(h.initial_recoverable) OVER w, h.initial_recoverable) AS recoverable_change_pct,
        h.cumulative_production, h.remaining_geological, h.remaining_recoverable,
        h.remaining_recoverable - lag(h.remaining_recoverable) OVER w AS remaining_change,

@@ -43,11 +43,6 @@ SELECT field_name FROM seed_field s
 WHERE NOT EXISTS (SELECT 1 FROM field WHERE name = s.field_name)
 ORDER BY f;
 
--- Условные обозначения пластов общие для нескольких месторождений.
-CREATE TEMP TABLE seed_formation ON COMMIT DROP AS
-SELECT p, 'УП-' || lpad(p::text, 2, '0') AS formation_name
-FROM generate_series(1, 24) AS g(p);
-
 -- Размер и свойства привязаны к объекту. На каждую дату они уточняются
 -- относительно одной базы, поэтому два пересчёта связаны между собой.
 CREATE TEMP TABLE seed_object ON COMMIT DROP AS
@@ -56,7 +51,7 @@ WITH numbered AS (
            lpad(s.f::text, 3, '0') || '-' || lpad(n::text, 2, '0') AS tag
     FROM seed_field s
     JOIN field f0 ON f0.name = s.field_name
-    CROSS JOIN LATERAL generate_series(1, s.object_count) AS o(n)
+    CROSS JOIN generate_series(1, s.object_count) AS o(n)
 ), factors AS (
     SELECT a.*,
            pg_temp.draw6('phase/' || tag) AS phase,
@@ -75,8 +70,10 @@ SELECT field_id, n, tag, 'ПО-' || tag AS object_name, 'З-' || tag AS reservoi
             WHEN history_draw < 0.23 THEN 'remove'
             WHEN history_draw < 0.36 THEN 'group'
             ELSE 'single' END AS history,
-       CASE WHEN gas_field THEN CASE WHEN phase < 0.70 THEN 'gas_cond' ELSE 'gas' END
-            ELSE CASE WHEN phase < 0.55 THEN 'oil_gas' ELSE 'oil' END END AS profile,
+       CASE WHEN gas_field AND phase < 0.70 THEN 'gas_cond'
+            WHEN gas_field THEN 'gas'
+            WHEN phase < 0.55 THEN 'oil_gas'
+            ELSE 'oil' END AS profile,
        CASE WHEN developed AND class_draw < 0.35 THEN 'A'
             WHEN developed THEN 'B1' ELSE 'C1' END AS main_code,
        CASE WHEN developed THEN 'B2' ELSE 'C2' END AS other_code,
@@ -137,8 +134,8 @@ WHERE v.enabled;
 
 -- Только пласты, реально участвующие в истории данного месторождения.
 INSERT INTO formation (field_id, formation_no, name)
-SELECT DISTINCT c.field_id, c.formation_no, p.formation_name
-FROM seed_composition c JOIN seed_formation p ON p.p = c.formation_no
+SELECT DISTINCT field_id, formation_no, 'УП-' || lpad(formation_no::text, 2, '0')
+FROM seed_composition
 ON CONFLICT (field_id, formation_no) DO NOTHING;
 
 INSERT INTO calc_object_composition (field_id, calc_object_no, reservoir_no, formation_no, valid_from, valid_to)
@@ -168,7 +165,7 @@ WITH years AS (
     SELECT m.*, y, make_date(y, 12, 31) AS as_of_date,
            m.tag || '/' || y AS year_key
     FROM seed_map m
-    CROSS JOIN LATERAL generate_series(
+    CROSS JOIN generate_series(
         CASE WHEN m.history IN ('add','remove','replace') THEN least(m.first_year, 2022)
              ELSE m.first_year END, 2025
     ) AS d(y)
@@ -231,40 +228,25 @@ ORDER BY s.as_of_date, s.field_id, s.calc_object_no, s.resource_type_id, s.categ
 
 DO $$
 BEGIN
-    -- Минимальная кратность ЛМД для завершённого набора.
-    IF EXISTS (
-        SELECT 1 FROM field parent
-        WHERE NOT EXISTS (SELECT 1 FROM calc_object child
-                          WHERE child.field_id = parent.field_id)
-    ) THEN
+    -- EXCEPT оставляет ключи родителей, у которых нет ни одной дочерней записи.
+    IF EXISTS (SELECT field_id FROM field
+               EXCEPT SELECT field_id FROM calc_object) THEN
         RAISE EXCEPTION 'Неполная связь field → calc_object. Отсутствует подсчётный объект';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM field parent
-        WHERE NOT EXISTS (SELECT 1 FROM formation child
-                          WHERE child.field_id = parent.field_id)
-    ) THEN
+    IF EXISTS (SELECT field_id FROM field
+               EXCEPT SELECT field_id FROM formation) THEN
         RAISE EXCEPTION 'Неполная связь field → formation. Отсутствует пласт';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM field parent
-        WHERE NOT EXISTS (SELECT 1 FROM reservoir child
-                          WHERE child.field_id = parent.field_id)
-    ) THEN
+    IF EXISTS (SELECT field_id FROM field
+               EXCEPT SELECT field_id FROM reservoir) THEN
         RAISE EXCEPTION 'Неполная связь field → reservoir. Отсутствует залежь';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM calc_object parent
-        WHERE NOT EXISTS (SELECT 1 FROM calc_object_composition child
-                          WHERE child.field_id = parent.field_id AND child.calc_object_no = parent.calc_object_no)
-    ) THEN
+    IF EXISTS (SELECT field_id, calc_object_no FROM calc_object
+               EXCEPT SELECT field_id, calc_object_no FROM calc_object_composition) THEN
         RAISE EXCEPTION 'Неполная связь calc_object → calc_object_composition. Отсутствует элемент состава';
     END IF;
-    IF EXISTS (
-        SELECT 1 FROM calc_object parent
-        WHERE NOT EXISTS (SELECT 1 FROM reserve_line child
-                          WHERE child.field_id = parent.field_id AND child.calc_object_no = parent.calc_object_no)
-    ) THEN
+    IF EXISTS (SELECT field_id, calc_object_no FROM calc_object
+               EXCEPT SELECT field_id, calc_object_no FROM reserve_line) THEN
         RAISE EXCEPTION 'Неполная связь calc_object → reserve_line. Отсутствует оценка запасов';
     END IF;
 

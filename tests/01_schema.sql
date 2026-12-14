@@ -12,9 +12,9 @@ BEGIN
     SELECT category_id INTO STRICT cat FROM reserve_category WHERE code = 'C1';
 
     INSERT INTO field OVERRIDING SYSTEM VALUE VALUES (-1, 'Поле 1'), (-2, 'Поле 2');
-    INSERT INTO formation OVERRIDING SYSTEM VALUE VALUES (-1, -1, 'П1'), (-2, -2, 'П2');
-    INSERT INTO reservoir OVERRIDING SYSTEM VALUE VALUES (-1, -1, 'З1'), (-2, -2, 'З2');
-    INSERT INTO calc_object OVERRIDING SYSTEM VALUE VALUES (-1, -1, 'О1'), (-2, -1, 'О2');
+    INSERT INTO formation VALUES (-1, -1, 'П1'), (-2, -2, 'П2');
+    INSERT INTO reservoir VALUES (-1, -1, 'З1'), (-2, -2, 'З2');
+    INSERT INTO calc_object VALUES (-1, -1, 'О1'), (-2, -1, 'О2');
     INSERT INTO calc_object_composition VALUES
         (-1, -1, -1, -1, '2023-01-01', '2024-01-01'),
         (-1, -1, -1, -1, '2024-01-01', '2025-01-01');
