@@ -11,34 +11,34 @@ CREATE TABLE IF NOT EXISTS reserves.field (
     name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]')
 );
 
--- Локальный номер имеет смысл только в пределах месторождения.
+-- Локальный номер уникален внутри месторождения. PRIMARY KEY запрещает NULL во всех частях ключа.
 CREATE TABLE IF NOT EXISTS reserves.formation (
-    field_id integer NOT NULL REFERENCES reserves.field (field_id),
-    formation_no integer NOT NULL,
+    field_id integer REFERENCES reserves.field,
+    formation_no integer,
     name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]'),
     PRIMARY KEY (field_id, formation_no)
 );
 
 CREATE TABLE IF NOT EXISTS reserves.reservoir (
-    field_id integer NOT NULL REFERENCES reserves.field (field_id),
-    reservoir_no integer NOT NULL,
+    field_id integer REFERENCES reserves.field,
+    reservoir_no integer,
     name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]'),
     PRIMARY KEY (field_id, reservoir_no)
 );
 
 CREATE TABLE IF NOT EXISTS reserves.calc_object (
-    field_id integer NOT NULL REFERENCES reserves.field (field_id),
-    calc_object_no integer NOT NULL,
+    field_id integer REFERENCES reserves.field,
+    calc_object_no integer,
     name varchar(100) NOT NULL CHECK (name ~ '[^[:space:]]'),
     PRIMARY KEY (field_id, calc_object_no)
 );
 
 CREATE TABLE IF NOT EXISTS reserves.calc_object_composition (
-    field_id integer NOT NULL,
-    calc_object_no integer NOT NULL,
-    reservoir_no integer NOT NULL,
-    formation_no integer NOT NULL,
-    valid_from date NOT NULL,
+    field_id integer,
+    calc_object_no integer,
+    reservoir_no integer,
+    formation_no integer,
+    valid_from date,
     valid_to date,
     PRIMARY KEY (field_id, calc_object_no, reservoir_no, formation_no, valid_from),
     FOREIGN KEY (field_id, calc_object_no) REFERENCES reserves.calc_object,
@@ -76,8 +76,8 @@ CREATE TABLE IF NOT EXISTS reserves.reserve_line (
     reserve_line_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     field_id integer NOT NULL,
     calc_object_no integer NOT NULL,
-    resource_type_id integer NOT NULL REFERENCES reserves.resource_type (resource_type_id),
-    category_id integer NOT NULL REFERENCES reserves.reserve_category (category_id),
+    resource_type_id integer NOT NULL REFERENCES reserves.resource_type,
+    category_id integer NOT NULL REFERENCES reserves.reserve_category,
     as_of_date date NOT NULL CHECK (isfinite(as_of_date)),
     initial_geological numeric(20,3) NOT NULL,
     initial_recoverable numeric(20,3) NOT NULL,
@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS reserves.reserve_line (
     ),
     CONSTRAINT reserve_line_amounts CHECK (
         initial_geological <> 'NaN'::numeric AND initial_recoverable <> 'NaN'::numeric
-        AND initial_geological >= 0 AND initial_recoverable >= 0 AND initial_recoverable <= initial_geological
+        AND initial_geological >= 0 AND initial_recoverable >= 0
+        AND initial_recoverable <= initial_geological
     )
 );
 
@@ -141,8 +142,8 @@ COMMENT ON COLUMN reserves.reserve_line.category_id IS 'Категория за�
 COMMENT ON COLUMN reserves.reserve_line.as_of_date IS 'Дата, на которую приведена оценка запасов.';
 COMMENT ON COLUMN reserves.reserve_line.initial_geological IS 'Первоначальные геологические запасы в единице вида сырья.';
 COMMENT ON COLUMN reserves.reserve_line.initial_recoverable IS 'Первоначальные извлекаемые запасы в той же единице.';
-
 COMMENT ON COLUMN reserves.reserve_line.cumulative_production IS 'Учебная накопленная добыча на дату оценки в единице сырья.';
+
 CREATE OR REPLACE VIEW reserves.reserve_balance AS
 SELECT l.*,
        (initial_geological - cumulative_production)::numeric(20,3) AS remaining_geological,

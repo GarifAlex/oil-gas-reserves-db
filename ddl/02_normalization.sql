@@ -10,9 +10,11 @@ SET LOCAL search_path = pg_catalog, normalization, pg_temp;
 -- Для остальных учебных месторождений берём все оценки за две даты.
 CREATE TEMP TABLE selected_lines ON COMMIT DROP AS
 -- Отдельная учебная ведомость использует собственную сквозную нумерацию.
-SELECT dense_rank() OVER (ORDER BY o.field_id, o.calc_object_no)::integer AS calc_object_id, o.name AS object_name, f.field_id, f.name AS field_name,
+SELECT dense_rank() OVER (ORDER BY o.field_id, o.calc_object_no)::integer AS calc_object_id,
+       o.name AS object_name, f.field_id, f.name AS field_name,
        r.resource_type_id, r.name AS resource_name, r.unit, k.category_id,
-       k.code AS category_code, l.as_of_date, l.initial_geological AS geological, l.initial_recoverable AS recoverable
+       k.code AS category_code, l.as_of_date,
+       l.initial_geological AS geological, l.initial_recoverable AS recoverable
 FROM reserves.reserve_line l
 JOIN reserves.calc_object o USING (field_id, calc_object_no)
 JOIN reserves.field f USING (field_id)
@@ -29,8 +31,9 @@ WHERE f.name LIKE 'УЧ-%' AND l.as_of_date IN (DATE '2024-12-31', DATE '2025-12
 
 DO $$
 BEGIN
-    IF (SELECT count(DISTINCT field_id) FROM selected_lines) < 80
-       OR (SELECT count(*) FROM selected_lines WHERE field_name = 'УЧ-003 Северо-Лесное') <> 4 THEN
+    IF (SELECT count(DISTINCT field_id) < 80
+               OR count(*) FILTER (WHERE field_name = 'УЧ-003 Северо-Лесное') <> 4
+        FROM selected_lines) THEN
         RAISE EXCEPTION 'Проверьте загрузку учебных данных из data/02_generate.sql';
     END IF;
 END;
@@ -59,11 +62,11 @@ JOIN reserves.reserve_category k ON k.code = 'C1';
 
 -- 0НФ. В одной ячейке находится список позиций по объекту на дату.
 CREATE TABLE IF NOT EXISTS normalization.demo_01_reserves_0nf (
-    calc_object_id integer NOT NULL,
+    calc_object_id integer,
     object_name varchar(100) NOT NULL,
     field_id integer NOT NULL,
     field_name varchar(100) NOT NULL,
-    as_of_date date NOT NULL,
+    as_of_date date,
     estimates jsonb NOT NULL CHECK (jsonb_typeof(estimates) = 'array'),
     PRIMARY KEY (calc_object_id, as_of_date)
 );
@@ -71,16 +74,16 @@ COMMENT ON COLUMN demo_01_reserves_0nf.estimates IS 'Повторяющаяся 
 
 -- 1НФ. Оценка занимает одну строку. Названия и единица ещё повторяются.
 CREATE TABLE IF NOT EXISTS normalization.demo_02_reserves_1nf (
-    calc_object_id integer NOT NULL,
+    calc_object_id integer,
     object_name varchar(100) NOT NULL,
     field_id integer NOT NULL,
     field_name varchar(100) NOT NULL,
-    resource_type_id integer NOT NULL,
+    resource_type_id integer,
     resource_name varchar(100) NOT NULL,
     unit varchar(10) NOT NULL,
-    category_id integer NOT NULL,
+    category_id integer,
     category_code varchar(2) NOT NULL,
-    as_of_date date NOT NULL,
+    as_of_date date,
     geological numeric(20,3) NOT NULL,
     recoverable numeric(20,3) NOT NULL,
     PRIMARY KEY (calc_object_id, resource_type_id, category_id, as_of_date)
@@ -97,7 +100,7 @@ CREATE TABLE IF NOT EXISTS normalization.demo_04_reserves_2nf (
     calc_object_id integer REFERENCES demo_03_objects_2nf,
     resource_type_id integer REFERENCES reserves.resource_type,
     category_id integer REFERENCES reserves.reserve_category,
-    as_of_date date NOT NULL,
+    as_of_date date,
     geological numeric(20,3) NOT NULL,
     recoverable numeric(20,3) NOT NULL,
     PRIMARY KEY (calc_object_id, resource_type_id, category_id, as_of_date)
@@ -151,6 +154,7 @@ BEGIN
 END;
 $$;
 
+-- 0НФ. Собираем оценки объекта за одну дату в массив.
 INSERT INTO demo_01_reserves_0nf
 SELECT calc_object_id, object_name, field_id, field_name, as_of_date,
        jsonb_agg(jsonb_build_object(
@@ -162,22 +166,22 @@ FROM selected_lines
 GROUP BY calc_object_id, object_name, field_id, field_name, as_of_date
 ORDER BY (field_name = 'УЧ-003 Северо-Лесное') DESC, as_of_date, calc_object_id;
 
+-- 1НФ. Разворачиваем массив в строки. Типы полей берём из целевой таблицы.
 INSERT INTO demo_02_reserves_1nf
 SELECT s.calc_object_id, s.object_name, s.field_id, s.field_name,
        e.resource_type_id, e.resource_name, e.unit, e.category_id, e.category_code,
        s.as_of_date, e.geological, e.recoverable
 FROM demo_01_reserves_0nf s
-CROSS JOIN LATERAL jsonb_to_recordset(s.estimates) AS e(
-    resource_type_id integer, resource_name text, unit text, category_id integer,
-    category_code text, geological numeric(20,3), recoverable numeric(20,3)
-);
+CROSS JOIN jsonb_populate_recordset(NULL::demo_02_reserves_1nf, s.estimates) AS e;
 
+-- 2НФ. Отделяем описание объекта от оценок.
 INSERT INTO demo_03_objects_2nf
 SELECT DISTINCT calc_object_id, object_name, field_id, field_name FROM demo_02_reserves_1nf;
 INSERT INTO demo_04_reserves_2nf
 SELECT calc_object_id, resource_type_id, category_id, as_of_date, geological, recoverable
 FROM demo_02_reserves_1nf;
 
+-- 3НФ. Переносим название месторождения в отдельную таблицу.
 INSERT INTO demo_05_field_3nf
 SELECT DISTINCT field_id, field_name FROM demo_03_objects_2nf;
 INSERT INTO demo_06_calc_object_3nf
